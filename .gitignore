@@ -5,10 +5,12 @@ node_modules/
 dist/
 dist-ssr/
 
-# Environment variables
+# Environment variables & credentials
 .env
 .env.local
 .env.*.local
+.clasprc.json
+**/.clasprc.json
 
 # Vercel local state
 .vercel

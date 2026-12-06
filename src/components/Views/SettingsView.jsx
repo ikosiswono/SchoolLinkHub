@@ -22,6 +22,7 @@ import {
   apiService,
   createBackupDownload,
   getApiConfig,
+  isAppsScriptEditorUrl,
   saveApiConfig,
 } from '../../services/apiService';
 
@@ -341,6 +342,11 @@ export default function SettingsView({
                   placeholder="https://script.google.com/macros/s/AKfycb.../exec"
                   className="w-full h-10 px-3.5 rounded-xl bg-white/80 dark:bg-slate-900/60 border border-slate-200 dark:border-white/15 text-sm text-slate-900 dark:text-white"
                 />
+                {apiCfg.provider === 'apps_script' && isAppsScriptEditorUrl(apiCfg.endpointUrl) && (
+                  <p className="mt-1.5 text-[11px] font-semibold text-amber-600 dark:text-amber-300">
+                    Ini masih URL Editor (<code>/edit</code>). Silakan klik <strong>Deploy &rarr; New deployment &rarr; Web app</strong> di Apps Script untuk mendapatkan URL berakhiran <code>/exec</code>.
+                  </p>
+                )}
               </div>
 
               <div>

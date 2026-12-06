@@ -174,6 +174,11 @@ export function saveLocalState(state) {
   }
 }
 
+export function isAppsScriptEditorUrl(url) {
+  const s = String(url || '').trim();
+  return /script\.google\.com/i.test(s) && (/\/projects\//i.test(s) || /\/edit(\?|#|$)/i.test(s));
+}
+
 function buildAppsScriptGetUrl(baseUrl, action, token = '') {
   const url = new URL(baseUrl);
   url.searchParams.set('action', action);
@@ -385,6 +390,13 @@ export const apiService = {
   async testConnection(endpointUrl, apiKey = '', provider = 'apps_script') {
     if (!endpointUrl) {
       return { ok: false, message: 'URL endpoint belum diisi.' };
+    }
+    if (provider === 'apps_script' && isAppsScriptEditorUrl(endpointUrl)) {
+      return {
+        ok: false,
+        message:
+          'URL yang dimasukkan masih URL Editor (/edit). Klik Deploy -> New deployment -> Web app di Apps Script lalu tempel URL yang berakhiran /exec.',
+      };
     }
     try {
       const override = {

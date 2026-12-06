@@ -516,18 +516,18 @@ function trackClickRow_(ss, linkId, sourceLabel, isNewVisitor, isUniqueLinkClick
   var nowLabel = Utilities.formatDate(new Date(), 'Asia/Jakarta', 'HH:mm');
   var logsSheet = ss.getSheetByName(SHEET_LOGS);
   logsSheet.insertRowBefore(2);
-  logsSheet
-    .getRange(2, 1, 1, 6)
-    .setValues([
-      [
-        'log-' + Date.now(),
-        title,
-        'Dibuka',
-        nowLabel,
-        sourceLabel || 'Portal',
-        new Date().toISOString(),
-      ],
-    ]);
+  var newLogRange = logsSheet.getRange(2, 1, 1, 6);
+  newLogRange.setValues([
+    [
+      'log-' + Date.now(),
+      title,
+      'Dibuka',
+      nowLabel,
+      sourceLabel || 'Portal',
+      new Date().toISOString(),
+    ],
+  ]);
+  newLogRange.setFontWeight('normal');
 }
 
 function readFullState_(ss) {
