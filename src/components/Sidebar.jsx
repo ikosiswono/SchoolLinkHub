@@ -12,6 +12,7 @@ import {
   X,
   ArrowRight,
   CheckCircle2,
+  LogOut,
 } from 'lucide-react';
 import { useLinksStore } from '../store/useLinksStore';
 
@@ -27,9 +28,11 @@ const NAV_ITEMS = [
 export default function Sidebar({ onOpenProfileModal }) {
   const {
     appState,
+    currentUser,
     activeNav,
     setActiveNav,
     togglePublicMode,
+    logoutAccount,
     isMobileSidebarOpen,
     setIsMobileSidebarOpen,
   } = useLinksStore();
@@ -180,23 +183,36 @@ export default function Sidebar({ onOpenProfileModal }) {
             />
             <div className="min-w-0 flex-1">
               <div className="text-xs font-semibold text-white truncate">
-                {profile.name}
+                {currentUser?.fullName || profile.name}
               </div>
               <div className="text-[11px] text-blue-200/70 truncate">
-                Operator Sekolah
+                {currentUser?.googleEmail || 'Operator Sekolah'}
               </div>
             </div>
             <ChevronRight className="w-4 h-4 text-blue-200/60 group-hover:translate-x-0.5 transition-transform" />
           </button>
 
-          <button
-            type="button"
-            onClick={() => togglePublicMode(true)}
-            className="w-full flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl btn-3d-glass-navy text-xs font-semibold text-blue-100 hover:text-white cursor-pointer"
-          >
-            <Eye className="w-4 h-4 text-cyan-300" />
-            <span>Pratinjau Publik</span>
-          </button>
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              onClick={() => togglePublicMode(true)}
+              className="flex items-center justify-center gap-1.5 px-2.5 py-2.5 rounded-xl btn-3d-glass-navy text-[11px] font-semibold text-blue-100 hover:text-white cursor-pointer"
+              title="Pratinjau Halaman Publik"
+            >
+              <Eye className="w-3.5 h-3.5 text-cyan-300" />
+              <span>Publik</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={logoutAccount}
+              className="flex items-center justify-center gap-1.5 px-2.5 py-2.5 rounded-xl btn-3d-glass-navy text-[11px] font-semibold text-rose-200 hover:text-white cursor-pointer"
+              title="Keluar dari sesi Admin"
+            >
+              <LogOut className="w-3.5 h-3.5 text-rose-300" />
+              <span>Keluar</span>
+            </button>
+          </div>
         </div>
       </aside>
     </>

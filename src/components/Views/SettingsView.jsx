@@ -3,7 +3,6 @@ import {
   Settings as SettingsIcon,
   Download,
   Upload,
-  RotateCcw,
   Trash2,
   Database,
   CheckCircle2,
@@ -19,6 +18,7 @@ import {
   Eye,
   EyeOff,
   Wand2,
+  ShieldCheck,
 } from 'lucide-react';
 import appsScriptCode from '../../../backend/apps-script/Code.gs?raw';
 import { useLinksStore } from '../../store/useLinksStore';
@@ -33,11 +33,11 @@ import {
 
 export default function SettingsView({
   onRequestResetAnalytics,
-  onRequestResetData,
   onRequestClearDemo,
 }) {
   const {
     appState,
+    currentUser,
     importStateJson,
     addToast,
     pushAllToBackend,
@@ -191,29 +191,45 @@ export default function SettingsView({
 
   return (
     <div className="space-y-6 mt-2">
-      <div className="rounded-3xl glass-card p-5 sm:p-6 flex items-center gap-3.5">
-        <div className="w-11 h-11 rounded-2xl bg-gradient-to-b from-slate-600 to-slate-900 text-white flex items-center justify-center shadow-[0_4px_0_#0f172a,0_8px_16px_rgba(15,23,42,0.25),inset_0_1.5px_0_rgba(255,255,255,0.3)]">
-          <SettingsIcon className="w-5 h-5" />
+      <div className="rounded-3xl glass-card card-3d-surface p-5 sm:p-6 flex flex-wrap items-center justify-between gap-4">
+        <div className="flex items-center gap-3.5">
+          <div className="w-11 h-11 rounded-2xl bg-gradient-to-b from-slate-600 to-slate-900 text-white flex items-center justify-center shadow-[0_4px_0_#0f172a,0_8px_16px_rgba(15,23,42,0.25),inset_0_1.5px_0_rgba(255,255,255,0.3)]">
+            <SettingsIcon className="w-5 h-5" />
+          </div>
+          <div>
+            <h1 className="text-xl font-extrabold text-slate-900 dark:text-white">
+              Pengaturan Portal, Backup &amp; Database Apps Script
+            </h1>
+            <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400">
+              Kelola cadangan JSON, reset statistik analitik ke 0, dan hubungkan database Google Sheets via Apps Script.
+            </p>
+          </div>
         </div>
-        <div>
-          <h1 className="text-xl font-extrabold text-slate-900 dark:text-white">
-            Pengaturan, Reset Demo &amp; Database Apps Script
-          </h1>
-          <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400">
-            Reset data demo, cadangkan JSON, atau publish database gratis memakai Google Apps Script (Google Sheets).
-          </p>
-        </div>
+
+        {currentUser && (
+          <div className="inline-flex items-center gap-2 px-3.5 py-2 rounded-2xl bg-emerald-50/90 dark:bg-emerald-500/15 border border-emerald-200 dark:border-emerald-400/25 text-xs">
+            <ShieldCheck className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+            <div>
+              <div className="font-bold text-emerald-900 dark:text-emerald-200">
+                {currentUser.fullName}
+              </div>
+              <div className="text-[11px] text-emerald-700 dark:text-emerald-300">
+                {currentUser.googleEmail}
+              </div>
+            </div>
+          </div>
+        )}
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
-        {/* Left: Reset Data Demo & JSON Backup */}
+        {/* Left: Reset & Backup JSON */}
         <div className="space-y-6">
-          <div className="rounded-3xl glass-card p-5 sm:p-6 space-y-4">
+          <div className="rounded-3xl glass-card card-3d-surface p-5 sm:p-6 space-y-4">
             <h2 className="text-base font-extrabold text-slate-900 dark:text-white">
-              Reset Data Demo &amp; Backup JSON
+              Backup JSON &amp; Kontrol Data
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
-              Bersihkan data demo agar portal siap diisi tautan sekolah Anda, atau kembalikan contoh data demo awal kapan saja. Unduh cadangan JSON sebelum melakukan reset.
+              Unduh cadangan konfigurasi JSON secara berkala atau reset hitungan statistik agar portal selalu akurat dan bersih.
             </p>
 
             <div className="flex flex-wrap gap-3 pt-1">
@@ -260,20 +276,11 @@ export default function SettingsView({
 
                 <button
                   type="button"
-                  onClick={onRequestResetData}
-                  className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full btn-3d-glass text-xs font-bold text-slate-700 dark:text-slate-100 cursor-pointer"
-                >
-                  <RotateCcw className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
-                  <span>Reset Tautan Standar (Statistik 0)</span>
-                </button>
-
-                <button
-                  type="button"
                   onClick={onRequestClearDemo}
                   className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full btn-3d-danger text-xs font-bold cursor-pointer"
                 >
                   <Trash2 className="w-3.5 h-3.5" />
-                  <span>Kosongkan Semua Link &amp; Statistik</span>
+                  <span>Bersihkan Semua Link &amp; Statistik</span>
                 </button>
               </div>
             </div>

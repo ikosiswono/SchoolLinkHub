@@ -39,7 +39,7 @@ export default function QuickActions({
   ];
 
   return (
-    <section className="rounded-3xl glass-card p-5">
+    <section className="rounded-3xl glass-card card-3d-surface card-3d-enter p-5">
       <div className="flex items-center gap-2 mb-3.5">
         <Zap className="w-4 h-4 text-amber-500 fill-amber-400" />
         <h2 className="text-base font-bold text-slate-900 dark:text-white">Quick Actions</h2>

@@ -10,12 +10,16 @@ import {
   Shield,
   CheckCheck,
   Sparkles,
+  LogIn,
+  UserPlus,
 } from 'lucide-react';
 import { useLinksStore, useSearchFilter } from '../store/useLinksStore';
 
-export default function Topbar({ onOpenShareModal }) {
+export default function Topbar({ onOpenShareModal, onOpenAuthModal }) {
   const {
     appState,
+    currentUser,
+    hasRegisteredAdmin,
     isPublicMode,
     togglePublicMode,
     toggleDarkMode,
@@ -91,15 +95,39 @@ export default function Topbar({ onOpenShareModal }) {
 
         {/* Right: Actions */}
         <div className="flex items-center gap-2.5">
-          {isPublicMode && (
+          {isPublicMode && currentUser && (
             <button
               type="button"
               onClick={() => togglePublicMode(false)}
               className="flex items-center gap-1.5 h-10 px-4 rounded-full btn-3d-glass text-xs font-bold text-blue-700 dark:text-blue-300 cursor-pointer"
             >
               <Shield className="w-3.5 h-3.5" />
-              <span>Kembali ke Admin</span>
+              <span>Dashboard Admin</span>
             </button>
+          )}
+
+          {isPublicMode && !currentUser && (
+            <>
+              <button
+                type="button"
+                onClick={() => onOpenAuthModal('login')}
+                className="flex items-center gap-1.5 h-10 px-4 rounded-full btn-3d-glass text-xs font-bold text-blue-700 dark:text-blue-300 cursor-pointer"
+              >
+                <LogIn className="w-3.5 h-3.5" />
+                <span>Login</span>
+              </button>
+
+              {!hasRegisteredAdmin && (
+                <button
+                  type="button"
+                  onClick={() => onOpenAuthModal('register')}
+                  className="hidden sm:flex items-center gap-1.5 h-10 px-4 rounded-full btn-3d-amber text-xs font-extrabold cursor-pointer"
+                >
+                  <UserPlus className="w-3.5 h-3.5" />
+                  <span>Daftar</span>
+                </button>
+              )}
+            </>
           )}
 
           {/* Notifications (Admin Mode) */}

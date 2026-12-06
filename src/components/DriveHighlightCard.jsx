@@ -14,7 +14,7 @@ export default function DriveHighlightCard() {
   if (!highlightLink) return null;
 
   return (
-    <section className="relative rounded-3xl overflow-hidden bg-gradient-to-br from-[#0d3b9e] via-[#09286e] to-[#061844] text-white p-5 shadow-xl shadow-blue-950/25 border border-blue-400/25">
+    <section className="relative rounded-3xl overflow-hidden bg-gradient-to-br from-[#0d3b9e] via-[#09286e] to-[#061844] text-white p-5 card-3d-surface card-3d-enter border border-blue-400/25">
       {/* Decorative glows */}
       <div className="absolute -right-10 -top-10 w-36 h-36 rounded-full bg-cyan-400/20 blur-2xl pointer-events-none" />
       <div className="absolute -left-8 -bottom-10 w-32 h-32 rounded-full bg-blue-500/25 blur-2xl pointer-events-none" />

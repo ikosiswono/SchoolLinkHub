@@ -34,7 +34,7 @@ export default function ProfileHero({ onOpenProfileModal }) {
   const activeSocials = (profile.socials || []).filter((s) => s.enabled && s.url);
 
   return (
-    <section className="relative rounded-3xl overflow-hidden glass-card mt-2 mb-6">
+    <section className="relative rounded-3xl overflow-hidden glass-card card-3d-surface card-3d-enter mt-2 mb-6">
       {/* Banner Illustration Area */}
       <div className="relative h-48 sm:h-60 md:h-72 w-full overflow-hidden bg-gradient-to-br from-sky-400 via-blue-500 to-indigo-700">
         {!bannerError && profile.bannerUrl ? (

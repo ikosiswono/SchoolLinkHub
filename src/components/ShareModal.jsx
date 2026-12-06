@@ -66,9 +66,9 @@ export default function ShareModal({
     const origin =
       typeof window !== 'undefined' && window.location.origin !== 'null'
         ? window.location.origin
-        : 'https://linkhub.sdn1gabuskulon.sch.id';
-    const slug = profile?.publicSlug || 'uptd-sdn1-gabuskulon';
-    return `${origin}/?portal=${encodeURIComponent(slug)}&mode=public`;
+        : 'https://school-linkhub.vercel.app';
+    const slug = profile?.publicSlug || 'portal-sekolah';
+    return `${origin}/?portal=${encodeURIComponent(slug)}`;
   }, [profile?.publicSlug]);
 
   const matrix = useMemo(() => buildQrMatrix(shareUrl), [shareUrl]);

@@ -1,9 +1,57 @@
 import { DEFAULT_APP_STATE } from '../data/defaultData';
 
-const STORAGE_KEY = 'school_linkhub_portal_state_v2';
+const STORAGE_KEY = 'school_linkhub_portal_state_v3';
 const API_CONFIG_KEY = 'school_linkhub_api_config_v1';
-const SESSION_VISITED_KEY = 'school_linkhub_session_visited_v2';
-const UNIQUE_LINKS_KEY = 'school_linkhub_unique_links_v2';
+const SESSION_VISITED_KEY = 'school_linkhub_session_visited_v3';
+const UNIQUE_LINKS_KEY = 'school_linkhub_unique_links_v3';
+const AUTH_SESSION_KEY = 'school_linkhub_auth_user_v3';
+const LOCAL_USERS_KEY = 'school_linkhub_local_users_v3';
+
+export function loadAuthSession() {
+  try {
+    const raw = localStorage.getItem(AUTH_SESSION_KEY);
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+}
+
+export function saveAuthSession(user) {
+  try {
+    if (user) {
+      localStorage.setItem(AUTH_SESSION_KEY, JSON.stringify(user));
+    } else {
+      localStorage.removeItem(AUTH_SESSION_KEY);
+    }
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+function getLocalUsers() {
+  try {
+    const raw = localStorage.getItem(LOCAL_USERS_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveLocalUserRecord(record) {
+  try {
+    const users = getLocalUsers().filter(
+      (u) => String(u.googleEmail || '').toLowerCase() !== String(record.googleEmail || '').toLowerCase()
+    );
+    localStorage.setItem(LOCAL_USERS_KEY, JSON.stringify([...users, record]));
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+export function hasLocalRegisteredUsers() {
+  return getLocalUsers().length > 0;
+}
 
 export function consumeVisitorOpenCheck(linkId) {
   let isNewVisitor = false;
@@ -270,10 +318,97 @@ export const apiService = {
     const merged = mergeWithDefaults(remoteState, { preserveEmptyLinks: true });
     return {
       ok: true,
-      hasData: Boolean(res?.hasData || (remoteState?.links && remoteState.links.length > 0)),
+      hasData: Boolean(
+        res?.hasData ||
+          remoteState?.hasRegisteredAdmin ||
+          remoteState?.profile?.registeredEmail ||
+          (remoteState?.links && remoteState.links.length > 0)
+      ),
+      hasRegisteredAdmin: Boolean(remoteState?.hasRegisteredAdmin),
       spreadsheetUrl: res?.spreadsheetUrl || cfg.spreadsheetUrl || '',
       state: merged,
     };
+  },
+
+  async registerUser(payload) {
+    const cfg = getApiConfig();
+    if (cfg.endpointUrl && cfg.provider !== 'local') {
+      const res = await remoteRequest('register', payload);
+      if (res?.spreadsheetUrl) {
+        saveApiConfig({
+          ...cfg,
+          spreadsheetUrl: res.spreadsheetUrl,
+          lastSyncedAt: new Date().toISOString(),
+        });
+      }
+      saveLocalUserRecord({
+        ...res.user,
+        passwordHash: payload.passwordHash,
+      });
+      saveAuthSession(res.user);
+      return res;
+    }
+
+    // Offline local mode registration fallback
+    const users = getLocalUsers();
+    const exists = users.some(
+      (u) => String(u.googleEmail || '').toLowerCase() === payload.googleEmail
+    );
+    if (exists) {
+      throw new Error('Akun Google ini sudah terdaftar. Silakan masuk melalui tab Login.');
+    }
+    const user = {
+      id: `usr-${Date.now()}`,
+      googleEmail: payload.googleEmail,
+      fullName: payload.fullName,
+      role: payload.role,
+      institution: payload.institution,
+      location: payload.location,
+      verified: true,
+      registeredAt: new Date().toISOString(),
+    };
+    saveLocalUserRecord({ ...user, passwordHash: payload.passwordHash });
+    saveAuthSession(user);
+    return { ok: true, user, localOnly: true };
+  },
+
+  async loginUser({ googleEmail, passwordHash }) {
+    const cfg = getApiConfig();
+    if (cfg.endpointUrl && cfg.provider !== 'local') {
+      const res = await remoteRequest('login', { googleEmail, passwordHash });
+      if (res?.spreadsheetUrl) {
+        saveApiConfig({
+          ...cfg,
+          spreadsheetUrl: res.spreadsheetUrl,
+          lastSyncedAt: new Date().toISOString(),
+        });
+      }
+      saveAuthSession(res.user);
+      return res;
+    }
+
+    const users = getLocalUsers();
+    const found = users.find(
+      (u) => String(u.googleEmail || '').toLowerCase() === googleEmail
+    );
+    if (!found) {
+      throw new Error('Akun Google belum terdaftar. Silakan daftar terlebih dahulu.');
+    }
+    if (found.passwordHash !== passwordHash) {
+      throw new Error('Password tidak sesuai untuk Akun Google tersebut.');
+    }
+    const safeUser = {
+      id: found.id,
+      googleEmail: found.googleEmail,
+      fullName: found.fullName,
+      role: found.role,
+      institution: found.institution,
+      location: found.location,
+      verified: true,
+      registeredAt: found.registeredAt,
+    };
+    saveAuthSession(safeUser);
+    return { ok: true, user: safeUser, localOnly: true };
   },
 
   async pushFullState(state, actionName = 'syncAll') {

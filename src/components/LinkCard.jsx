@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import {
   ArrowRight,
   Check,
@@ -31,11 +31,32 @@ export default function LinkCard({
   draggableProps = {},
   isFirst = false,
   isLast = false,
+  index = 0,
 }) {
   const [imgFailed, setImgFailed] = useState(false);
   const [copiedJustNow, setCopiedJustNow] = useState(false);
+  const cardRef = useRef(null);
   const theme = getCardTheme(link.theme);
   const isCompact = density === 'compact';
+
+  const handleMouseMove = (e) => {
+    const el = cardRef.current;
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    const xPct = (e.clientX - rect.left) / rect.width;
+    const yPct = (e.clientY - rect.top) / rect.height;
+    const rotY = (xPct - 0.5) * 4.5;
+    const rotX = (0.5 - yPct) * 4.5;
+    el.style.setProperty('--mx', `${(xPct * 100).toFixed(1)}%`);
+    el.style.setProperty('--my', `${(yPct * 100).toFixed(1)}%`);
+    el.style.transform = `perspective(1000px) rotateX(${rotX.toFixed(2)}deg) rotateY(${rotY.toFixed(2)}deg) translateY(-3px) scale(1.006)`;
+  };
+
+  const handleMouseLeave = () => {
+    const el = cardRef.current;
+    if (!el) return;
+    el.style.transform = '';
+  };
 
   const handleCopyClick = (e) => {
     e.preventDefault();
@@ -53,13 +74,18 @@ export default function LinkCard({
 
   return (
     <div
+      ref={cardRef}
       {...draggableProps}
-      className={`group relative flex items-center gap-3 sm:gap-4 rounded-2xl border backdrop-blur-xl transition-all duration-200 interactive-card ${
+      onMouseMove={handleMouseMove}
+      onMouseLeave={handleMouseLeave}
+      style={{ animationDelay: `${Math.min(index, 10) * 45}ms` }}
+      className={`group relative flex items-center gap-3 sm:gap-4 rounded-2xl border backdrop-blur-xl card-3d-tilt card-3d-enter ${
         isCompact ? 'p-3 sm:px-4 sm:py-3' : 'p-3.5 sm:px-5 sm:py-4'
       } ${theme.lightBg} ${theme.darkBg} ${theme.border} ${
         !link.visible ? 'opacity-65 saturate-75' : ''
       }`}
     >
+      <div className="card-3d-sheen" aria-hidden="true" />
       {/* Drag Handle (Admin Mode) */}
       {!isPublicMode && (
         <div

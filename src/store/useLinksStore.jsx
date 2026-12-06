@@ -15,9 +15,12 @@ import {
   apiService,
   consumeVisitorOpenCheck,
   getApiConfig,
+  hasLocalRegisteredUsers,
+  loadAuthSession,
   loadLocalState,
   parseImportedBackup,
   resetVisitorTrackingKeys,
+  saveAuthSession,
   saveLocalState,
 } from '../services/apiService';
 import { normalizeUrl, parseDriveUrl } from '../utils/driveParser';
@@ -27,10 +30,18 @@ const SearchContext = createContext(null);
 
 export function LinksStoreProvider({ children }) {
   const [appState, setAppState] = useState(() => loadLocalState());
+  const [currentUser, setCurrentUser] = useState(() => loadAuthSession());
+  const [hasRegisteredAdmin, setHasRegisteredAdmin] = useState(() =>
+    Boolean(loadLocalState()?.hasRegisteredAdmin || hasLocalRegisteredUsers())
+  );
   const [activeNav, setActiveNav] = useState('dashboard');
   const [isPublicMode, setIsPublicMode] = useState(() => {
-    if (typeof window === 'undefined') return false;
-    return new URLSearchParams(window.location.search).get('mode') === 'public';
+    const sessionUser = loadAuthSession();
+    if (!sessionUser) return true; // Publik otomatis secara bawaan
+    if (typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('mode') === 'public') {
+      return true;
+    }
+    return false;
   });
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
@@ -68,6 +79,9 @@ export function LinksStoreProvider({ children }) {
       .fetchFullState()
       .then((res) => {
         if (cancelled) return;
+        if (typeof res.hasRegisteredAdmin === 'boolean') {
+          setHasRegisteredAdmin(res.hasRegisteredAdmin || hasLocalRegisteredUsers());
+        }
         if (res.ok && res.hasData && res.state) {
           setAppState(res.state);
         }
@@ -100,18 +114,125 @@ export function LinksStoreProvider({ children }) {
   const togglePublicMode = useCallback(
     (forceValue) => {
       const next = typeof forceValue === 'boolean' ? forceValue : !isPublicMode;
+      if (!next && !currentUser) {
+        addToast('Silakan login dengan Akun Google terdaftar untuk masuk Dashboard Admin', 'info');
+        return false;
+      }
       setIsPublicMode(next);
       addToast(
-        next ? 'Mode Publik aktif — tampilan bersih untuk pengunjung' : 'Kembali ke Dashboard Admin',
+        next ? 'Mode Publik aktif — tampilan bersih untuk pengunjung' : 'Masuk ke Dashboard Admin',
         'info'
       );
       if (next) {
         setActiveNav('dashboard');
         setIsMobileSidebarOpen(false);
       }
+      return true;
     },
-    [isPublicMode, addToast]
+    [isPublicMode, currentUser, addToast]
   );
+
+  const registerAccount = useCallback(
+    async (regPayload) => {
+      setSyncStatus('syncing');
+      try {
+        const res = await apiService.registerUser({
+          ...regPayload,
+          categories: appState.categories,
+        });
+        setCurrentUser(res.user);
+        setHasRegisteredAdmin(true);
+
+        if (res.data) {
+          const merged = {
+            ...appState,
+            ...res.data,
+            hasRegisteredAdmin: true,
+            profile: res.data.profile || {
+              ...appState.profile,
+              name: regPayload.fullName,
+              role: regPayload.role,
+              institution: regPayload.institution,
+              location: regPayload.location,
+              registeredEmail: regPayload.googleEmail,
+              verified: true,
+            },
+          };
+          setAppState(merged);
+        } else {
+          setAppState((prev) => ({
+            ...prev,
+            hasRegisteredAdmin: true,
+            profile: {
+              ...prev.profile,
+              name: regPayload.fullName,
+              role: regPayload.role,
+              institution: regPayload.institution,
+              location: regPayload.location || prev.profile.location,
+              registeredEmail: regPayload.googleEmail,
+              verified: true,
+            },
+          }));
+        }
+
+        setIsPublicMode(false);
+        setActiveNav('dashboard');
+        setSyncStatus('synced');
+        addToast(
+          res.localOnly
+            ? 'Akun Google terdaftar secara lokal & masuk Dashboard!'
+            : 'Pendaftaran tersimpan di Google Sheets! Selamat datang.'
+        );
+        return res;
+      } catch (err) {
+        setSyncStatus('error');
+        throw err;
+      }
+    },
+    [appState, addToast]
+  );
+
+  const loginAccount = useCallback(
+    async (loginPayload) => {
+      setSyncStatus('syncing');
+      try {
+        const res = await apiService.loginUser(loginPayload);
+        setCurrentUser(res.user);
+        setHasRegisteredAdmin(true);
+        if (res.data) {
+          setAppState((prev) => ({
+            ...prev,
+            ...res.data,
+            hasRegisteredAdmin: true,
+            profile: res.data.profile || prev.profile,
+            categories:
+              Array.isArray(res.data.categories) && res.data.categories.length > 0
+                ? res.data.categories
+                : prev.categories,
+            links: Array.isArray(res.data.links) ? res.data.links : prev.links,
+          }));
+        }
+        setIsPublicMode(false);
+        setActiveNav('dashboard');
+        setSyncStatus('synced');
+        addToast(`Selamat datang, ${res.user.fullName || res.user.googleEmail}!`);
+        return res;
+      } catch (err) {
+        setSyncStatus('error');
+        throw err;
+      }
+    },
+    [addToast]
+  );
+
+  const logoutAccount = useCallback(() => {
+    saveAuthSession(null);
+    setCurrentUser(null);
+    setIsPublicMode(true);
+    setActiveNav('dashboard');
+    setIsMobileSidebarOpen(false);
+    addToast('Anda telah keluar. Portal kembali ke Mode Publik.', 'info');
+  }, [addToast]);
 
   const updateProfile = useCallback(
     (profilePatch) => {
@@ -430,13 +551,20 @@ export function LinksStoreProvider({ children }) {
 
   const clearDemoData = useCallback(() => {
     resetVisitorTrackingKeys();
-    const clean = structuredClone(EMPTY_PRODUCTION_STATE);
+    const clean = {
+      ...structuredClone(EMPTY_PRODUCTION_STATE),
+      hasRegisteredAdmin,
+      profile: {
+        ...appState.profile,
+      },
+      categories: appState.categories,
+    };
     setAppState(clean);
     setActiveCategory('Semua');
     setSearchQuery('');
     apiService.pushFullState(clean, 'resetData').catch(() => {});
-    addToast('Semua tautan & statistik demo dibersihkan ke 0', 'info');
-  }, [addToast]);
+    addToast('Semua tautan & statistik dibersihkan ke 0', 'info');
+  }, [appState.profile, appState.categories, hasRegisteredAdmin, addToast]);
 
   const pushAllToBackend = useCallback(async () => {
     setSyncStatus('syncing');
@@ -484,10 +612,15 @@ export function LinksStoreProvider({ children }) {
   const storeValue = useMemo(
     () => ({
       appState,
+      currentUser,
+      hasRegisteredAdmin,
       activeNav,
       setActiveNav,
       isPublicMode,
       togglePublicMode,
+      registerAccount,
+      loginAccount,
+      logoutAccount,
       isMobileSidebarOpen,
       setIsMobileSidebarOpen,
       toasts,
@@ -517,9 +650,14 @@ export function LinksStoreProvider({ children }) {
     }),
     [
       appState,
+      currentUser,
+      hasRegisteredAdmin,
       activeNav,
       isPublicMode,
       togglePublicMode,
+      registerAccount,
+      loginAccount,
+      logoutAccount,
       isMobileSidebarOpen,
       toasts,
       addToast,

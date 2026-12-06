@@ -21,6 +21,7 @@ var SHEET_CONFIG = 'Config';
 var SHEET_CATEGORIES = 'Categories';
 var SHEET_LINKS = 'Links';
 var SHEET_LOGS = 'Logs';
+var SHEET_USERS = 'Users';
 
 function doGet(e) {
   try {
@@ -124,6 +125,16 @@ function doPost(e) {
     if (action === 'saveCategories') {
       writeCategoriesSheet_(ss, payload.categories || []);
       return jsonResponse_({ ok: true, syncedAt: new Date().toISOString() });
+    }
+
+    if (action === 'register') {
+      var regRes = registerUser_(ss, payload);
+      return jsonResponse_(regRes);
+    }
+
+    if (action === 'login') {
+      var loginRes = loginUser_(ss, payload);
+      return jsonResponse_(loginRes);
     }
 
     if (action === 'trackClick') {
@@ -233,6 +244,19 @@ function ensureSheets_(ss) {
     'time',
     'source',
     'timestamp',
+  ]);
+  ensureSheetWithHeaders_(ss, SHEET_USERS, [
+    'id',
+    'googleEmail',
+    'fullName',
+    'role',
+    'institution',
+    'location',
+    'passwordHash',
+    'verified',
+    'registeredAt',
+    'lastLoginAt',
+    'status',
   ]);
 
   var defaultSheet = ss.getSheetByName('Sheet1');
@@ -549,7 +573,8 @@ function readFullState_(ss) {
   var cfg = readConfigMap_(ss);
   var analyticsMeta = cfg.analytics_meta || {};
   return {
-    version: '1.0.0',
+    version: '3.0.0',
+    hasRegisteredAdmin: countUsers_(ss) > 0,
     profile: cfg.profile || null,
     categories: readCategoriesSheet_(ss),
     links: readLinksSheet_(ss),
@@ -564,6 +589,271 @@ function readFullState_(ss) {
     appearance: cfg.appearance || null,
     notifications: Array.isArray(cfg.notifications) ? cfg.notifications : [],
   };
+}
+
+function validateGoogleEmailServer_(rawEmail) {
+  var email = String(rawEmail || '').trim().toLowerCase();
+  if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) {
+    return { ok: false, error: 'Format email tidak valid.' };
+  }
+  var parts = email.split('@');
+  var local = parts[0];
+  var domain = parts[1];
+
+  var typoDomains = {
+    'gamil.com': true,
+    'gmial.com': true,
+    'gnail.com': true,
+    'gmal.com': true,
+    'gmai.com': true,
+    'gmail.con': true,
+    'gmail.co': true,
+    'yaho.com': true,
+  };
+  if (typoDomains[domain]) {
+    return { ok: false, error: 'Terdeteksi salah ketik domain email (@' + domain + '). Gunakan @gmail.com yang benar.' };
+  }
+
+  var blockedNonGoogle = {
+    'yahoo.com': true,
+    'yahoo.co.id': true,
+    'ymail.com': true,
+    'outlook.com': true,
+    'hotmail.com': true,
+    'live.com': true,
+    'msn.com': true,
+    'icloud.com': true,
+    'me.com': true,
+    'proton.me': true,
+    'protonmail.com': true,
+    'yandex.com': true,
+    'mailinator.com': true,
+    'yopmail.com': true,
+    'tempmail.com': true,
+    'example.com': true,
+    'test.com': true,
+  };
+  if (blockedNonGoogle[domain]) {
+    return { ok: false, error: 'Wajib memakai Akun Google asli (@gmail.com, @belajar.id, atau Google Workspace).' };
+  }
+
+  if (domain === 'gmail.com' || domain === 'googlemail.com') {
+    var baseLocal = local.split('+')[0];
+    if (baseLocal.length < 3 || /\.\./.test(baseLocal) || /^\.|\.$/.test(baseLocal) || !/^[a-z0-9.+]+$/.test(local)) {
+      return { ok: false, error: 'Username Akun Google Gmail tidak valid.' };
+    }
+    return { ok: true, email: email };
+  }
+
+  if (/\.belajar\.id$/.test(domain)) {
+    return { ok: true, email: email };
+  }
+
+  // Untuk domain sekolah/custom, verifikasi MX record Google Workspace via DNS-over-HTTPS
+  if (typeof UrlFetchApp !== 'undefined') {
+    try {
+      var dnsRes = UrlFetchApp.fetch(
+        'https://dns.google/resolve?name=' + encodeURIComponent(domain) + '&type=MX',
+        { muteHttpExceptions: true }
+      );
+      if (dnsRes.getResponseCode() === 200) {
+        var dnsJson = JSON.parse(dnsRes.getContentText() || '{}');
+        var answers = dnsJson.Answer || [];
+        var hasGoogleMx = false;
+        for (var i = 0; i < answers.length; i++) {
+          var mx = String(answers[i].data || '').toLowerCase();
+          if (mx.indexOf('google.com') !== -1 || mx.indexOf('googlemail.com') !== -1) {
+            hasGoogleMx = true;
+            break;
+          }
+        }
+        if (!hasGoogleMx) {
+          return {
+            ok: false,
+            error: 'Domain @' + domain + ' tidak terhubung ke server Akun Google (Google Workspace).',
+          };
+        }
+      }
+    } catch (e) {
+      // Abaikan jika UrlFetchApp tidak tersedia
+    }
+  }
+
+  return { ok: true, email: email };
+}
+
+function countUsers_(ss) {
+  var sheet = ss.getSheetByName(SHEET_USERS);
+  if (!sheet) return 0;
+  var lastRow = sheet.getLastRow();
+  if (lastRow < 2) return 0;
+  var vals = sheet.getRange(2, 2, lastRow - 1, 1).getValues();
+  var cnt = 0;
+  for (var i = 0; i < vals.length; i++) {
+    if (String(vals[i][0] || '').trim()) cnt++;
+  }
+  return cnt;
+}
+
+function registerUser_(ss, payload) {
+  var check = validateGoogleEmailServer_(payload.googleEmail);
+  if (!check.ok) return { ok: false, error: check.error };
+
+  var email = check.email;
+  var fullName = String(payload.fullName || '').trim();
+  var role = String(payload.role || 'Operator Sekolah').trim();
+  var institution = String(payload.institution || '').trim();
+  var location = String(payload.location || '').trim();
+  var passwordHash = String(payload.passwordHash || '').trim();
+
+  if (fullName.length < 2) {
+    return { ok: false, error: 'Nama lengkap minimal 2 karakter.' };
+  }
+  if (institution.length < 2) {
+    return { ok: false, error: 'Nama sekolah / instansi wajib diisi.' };
+  }
+  if (!passwordHash || passwordHash.length < 16) {
+    return { ok: false, error: 'Password tidak valid.' };
+  }
+
+  var sheet = ss.getSheetByName(SHEET_USERS);
+  var lastRow = sheet.getLastRow();
+  if (lastRow >= 2) {
+    var existingEmails = sheet.getRange(2, 2, lastRow - 1, 1).getValues();
+    for (var i = 0; i < existingEmails.length; i++) {
+      if (String(existingEmails[i][0] || '').trim().toLowerCase() === email) {
+        return { ok: false, error: 'Akun Google ini sudah terdaftar. Silakan masuk melalui tab Login.' };
+      }
+    }
+  }
+
+  var now = new Date().toISOString();
+  var userId = 'usr-' + Date.now();
+  sheet.appendRow([
+    userId,
+    email,
+    fullName,
+    role,
+    institution,
+    location,
+    passwordHash,
+    true,
+    now,
+    now,
+    'active',
+  ]);
+
+  var cfg = readConfigMap_(ss);
+  var currentProfile = cfg.profile || {};
+  var shouldSetProfile =
+    !currentProfile.registeredEmail || payload.updateProfile !== false;
+
+  if (shouldSetProfile) {
+    var slug = institution
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-|-$/g, '');
+    var updatedProfile = {
+      name: fullName,
+      verified: true,
+      role: role,
+      institution: institution,
+      location: location || 'Indonesia',
+      tagline: currentProfile.tagline || 'Portal Tautan & Direktori Google Drive Sekolah',
+      avatarUrl: currentProfile.avatarUrl || '/images/avatar-operator.jpg',
+      bannerUrl: currentProfile.bannerUrl || '/images/school-banner.jpg',
+      publicSlug: slug || 'portal-sekolah',
+      registeredEmail: email,
+      socials: Array.isArray(currentProfile.socials) ? currentProfile.socials : [],
+    };
+    upsertConfigKey_(ss, 'profile', updatedProfile);
+  }
+
+  if (Array.isArray(payload.categories) && readCategoriesSheet_(ss).length === 0) {
+    writeCategoriesSheet_(ss, payload.categories);
+  }
+
+  if (!cfg.analytics_meta) {
+    upsertConfigKey_(ss, 'analytics_meta', {
+      baseTotalClicks: 0,
+      visitors: 0,
+      uniqueClicks: 0,
+      trends: { clicks: 0, visitors: 0, unique: 0 },
+      weeklySeries: [
+        { day: 'Sen', clicks: 0, visitors: 0, growth: 0 },
+        { day: 'Sel', clicks: 0, visitors: 0, growth: 0 },
+        { day: 'Rab', clicks: 0, visitors: 0, growth: 0 },
+        { day: 'Kam', clicks: 0, visitors: 0, growth: 0 },
+        { day: 'Jum', clicks: 0, visitors: 0, growth: 0 },
+        { day: 'Sab', clicks: 0, visitors: 0, growth: 0 },
+        { day: 'Min', clicks: 0, visitors: 0, growth: 0 },
+      ],
+    });
+  }
+
+  return {
+    ok: true,
+    message: 'Pendaftaran Akun Google tersimpan di Google Sheets.',
+    spreadsheetUrl: ss.getUrl(),
+    user: {
+      id: userId,
+      googleEmail: email,
+      fullName: fullName,
+      role: role,
+      institution: institution,
+      location: location,
+      verified: true,
+      registeredAt: now,
+    },
+    data: readFullState_(ss),
+  };
+}
+
+function loginUser_(ss, payload) {
+  var email = String(payload.googleEmail || '').trim().toLowerCase();
+  var passwordHash = String(payload.passwordHash || '').trim();
+  if (!email || !passwordHash) {
+    return { ok: false, error: 'Email Akun Google dan password wajib diisi.' };
+  }
+
+  var sheet = ss.getSheetByName(SHEET_USERS);
+  var lastRow = sheet.getLastRow();
+  if (lastRow < 2) {
+    return { ok: false, error: 'Belum ada akun terdaftar di Google Sheets. Silakan daftar terlebih dahulu.' };
+  }
+
+  var rows = sheet.getRange(2, 1, lastRow - 1, 11).getValues();
+  for (var i = 0; i < rows.length; i++) {
+    var row = rows[i];
+    if (String(row[1] || '').trim().toLowerCase() === email) {
+      if (String(row[10] || 'active') !== 'active') {
+        return { ok: false, error: 'Akun ini sedang dinonaktifkan.' };
+      }
+      if (String(row[6] || '') !== passwordHash) {
+        return { ok: false, error: 'Password salah untuk Akun Google ' + email + '.' };
+      }
+      var now = new Date().toISOString();
+      sheet.getRange(i + 2, 10).setValue(now);
+      return {
+        ok: true,
+        message: 'Login berhasil.',
+        spreadsheetUrl: ss.getUrl(),
+        user: {
+          id: String(row[0]),
+          googleEmail: email,
+          fullName: String(row[2] || ''),
+          role: String(row[3] || ''),
+          institution: String(row[4] || ''),
+          location: String(row[5] || ''),
+          verified: row[7] === true || String(row[7]).toLowerCase() === 'true',
+          registeredAt: String(row[8] || ''),
+        },
+        data: readFullState_(ss),
+      };
+    }
+  }
+
+  return { ok: false, error: 'Akun Google belum terdaftar. Silakan daftar di tab Daftar Akun.' };
 }
 
 function writeFullState_(ss, state) {

@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Plus, RotateCcw, SearchX, FolderOpen } from 'lucide-react';
+import { Plus, RotateCcw, SearchX, FolderOpen, UserPlus, LogIn } from 'lucide-react';
 import ProfileHero from '../ProfileHero';
 import LinkCard from '../LinkCard';
 import AnalyticsWidget from '../AnalyticsWidget';
@@ -13,9 +13,12 @@ export default function DashboardWorkspace({
   onRequestDeleteLink,
   onOpenProfileModal,
   onOpenShareModal,
+  onOpenAuthModal,
 }) {
   const {
     appState,
+    currentUser,
+    hasRegisteredAdmin,
     isPublicMode,
     togglePublicMode,
     setActiveNav,
@@ -152,6 +155,7 @@ export default function DashboardWorkspace({
                   onMoveStep={moveLinkStep}
                   isFirst={idx === 0}
                   isLast={idx === filteredLinks.length - 1}
+                  index={idx}
                   draggableProps={
                     isPublicMode
                       ? {}
@@ -172,7 +176,7 @@ export default function DashboardWorkspace({
               ))}
             </div>
           ) : (
-            <div className="rounded-3xl glass-card p-10 text-center">
+            <div className="rounded-3xl glass-card card-3d-surface card-3d-enter p-10 text-center">
               <div className="w-12 h-12 mx-auto rounded-2xl bg-blue-50 dark:bg-blue-500/15 text-blue-600 dark:text-blue-400 flex items-center justify-center mb-3">
                 {searchQuery ? (
                   <SearchX className="w-6 h-6" />
@@ -181,11 +185,19 @@ export default function DashboardWorkspace({
                 )}
               </div>
               <h3 className="text-sm font-bold text-slate-900 dark:text-white">
-                {links.length === 0 ? 'Belum ada tautan tersimpan' : 'Tidak ada tautan yang cocok'}
-              </h3>
-              <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 max-w-sm mx-auto">
                 {links.length === 0
-                  ? 'Portal sudah dibersihkan. Tambahkan folder Google Drive atau website sekolah pertama Anda.'
+                  ? hasRegisteredAdmin
+                    ? 'Belum ada tautan yang dipublikasikan'
+                    : 'Portal Sekolah Siap Dikelola'
+                  : 'Tidak ada tautan yang cocok'}
+              </h3>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 max-w-sm mx-auto leading-relaxed">
+                {links.length === 0
+                  ? !currentUser && !hasRegisteredAdmin
+                    ? 'Daftarkan Akun Google asli pengelola sekolah untuk mulai menambahkan tautan resmi & Google Drive. Data pendaftaran tersimpan otomatis di Google Sheets.'
+                    : !currentUser
+                    ? 'Pengelola dapat login dengan Akun Google terdaftar untuk menambahkan folder Google Drive dan tautan sekolah.'
+                    : 'Tambahkan folder Google Drive atau website sekolah pertama Anda.'
                   : 'Coba ubah kata kunci pencarian atau pilih kategori filter lainnya.'}
               </p>
               {links.length === 0 && !isPublicMode ? (
@@ -196,6 +208,34 @@ export default function DashboardWorkspace({
                 >
                   <Plus className="w-3.5 h-3.5" />
                   <span>Tambah Tautan Pertama</span>
+                </button>
+              ) : links.length === 0 && isPublicMode && !currentUser ? (
+                <div className="mt-4 flex flex-wrap items-center justify-center gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => onOpenAuthModal(hasRegisteredAdmin ? 'login' : 'register')}
+                    className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-full btn-3d-primary text-xs font-bold cursor-pointer"
+                  >
+                    {hasRegisteredAdmin ? (
+                      <LogIn className="w-3.5 h-3.5" />
+                    ) : (
+                      <UserPlus className="w-3.5 h-3.5" />
+                    )}
+                    <span>
+                      {hasRegisteredAdmin
+                        ? 'Login Pengelola'
+                        : 'Daftar Akun Google Sekarang'}
+                    </span>
+                  </button>
+                </div>
+              ) : links.length === 0 && isPublicMode && currentUser ? (
+                <button
+                  type="button"
+                  onClick={() => togglePublicMode(false)}
+                  className="mt-4 inline-flex items-center gap-1.5 px-5 py-2.5 rounded-full btn-3d-primary text-xs font-bold cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Buka Dashboard &amp; Tambah Tautan</span>
                 </button>
               ) : (
                 <button

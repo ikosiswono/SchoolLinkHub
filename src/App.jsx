@@ -14,6 +14,7 @@ import LinkModal from './components/LinkModal';
 import ProfileModal from './components/ProfileModal';
 import ShareModal from './components/ShareModal';
 import ConfirmModal from './components/ConfirmModal';
+import AuthModal from './components/AuthModal';
 import ToastContainer from './components/ToastContainer';
 import DashboardWorkspace from './components/Views/DashboardWorkspace';
 import DriveLinksView from './components/Views/DriveLinksView';
@@ -25,16 +26,18 @@ import SettingsView from './components/Views/SettingsView';
 function PortalShell() {
   const {
     appState,
+    hasRegisteredAdmin,
     activeNav,
     setActiveNav,
     isPublicMode,
     togglePublicMode,
+    registerAccount,
+    loginAccount,
     updateProfile,
     upsertLink,
     deleteLink,
     deleteCategory,
     resetAnalyticsOnly,
-    resetToDefaultState,
     clearDemoData,
     addToast,
   } = useLinksStore();
@@ -45,6 +48,10 @@ function PortalShell() {
   });
   const [profileModalOpen, setProfileModalOpen] = useState(false);
   const [shareModalOpen, setShareModalOpen] = useState(false);
+  const [authModalState, setAuthModalState] = useState({
+    open: false,
+    tab: 'login',
+  });
   const [confirmState, setConfirmState] = useState({
     open: false,
     title: '',
@@ -100,28 +107,15 @@ function PortalShell() {
     });
   };
 
-  const requestResetData = () => {
-    setConfirmState({
-      open: true,
-      title: 'Kembalikan ke Daftar Tautan Sekolah Awal?',
-      message:
-        'Profil, kategori, dan 8 tautan standar UPTD SDN 1 Gabuskulon akan dikembalikan dengan statistik klik mulai dari 0.',
-      confirmLabel: 'Kembalikan Tautan',
-      danger: false,
-      onConfirm: () => {
-        resetToDefaultState();
-        setConfirmState((prev) => ({ ...prev, open: false }));
-      },
-    });
-  };
+  const openAuthModal = (tab = 'login') => setAuthModalState({ open: true, tab });
 
   const requestClearDemo = () => {
     setConfirmState({
       open: true,
-      title: 'Kosongkan Semua Data Demo?',
+      title: 'Bersihkan Semua Tautan & Statistik?',
       message:
-        'Seluruh tautan demo dan statistik contoh akan dihapus agar portal bersih dan siap diisi tautan Google Drive sekolah Anda sendiri.',
-      confirmLabel: 'Ya, Kosongkan Demo',
+        'Seluruh daftar tautan dan statistik klik akan dihapus & direset ke 0 tanpa mengubah profil sekolah Anda.',
+      confirmLabel: 'Ya, Bersihkan Semua',
       danger: true,
       onConfirm: () => {
         clearDemoData();
@@ -139,6 +133,7 @@ function PortalShell() {
           onRequestDeleteLink={requestDeleteLink}
           onOpenProfileModal={() => setProfileModalOpen(true)}
           onOpenShareModal={() => setShareModalOpen(true)}
+          onOpenAuthModal={openAuthModal}
         />
       );
     }
@@ -162,7 +157,6 @@ function PortalShell() {
         return (
           <SettingsView
             onRequestResetAnalytics={requestResetAnalytics}
-            onRequestResetData={requestResetData}
             onRequestClearDemo={requestClearDemo}
           />
         );
@@ -175,6 +169,7 @@ function PortalShell() {
             onRequestDeleteLink={requestDeleteLink}
             onOpenProfileModal={() => setProfileModalOpen(true)}
             onOpenShareModal={() => setShareModalOpen(true)}
+            onOpenAuthModal={openAuthModal}
           />
         );
     }
@@ -202,7 +197,10 @@ function PortalShell() {
             isPublicMode ? 'pb-6' : 'pb-24 lg:pb-6'
           }`}
         >
-          <Topbar onOpenShareModal={() => setShareModalOpen(true)} />
+          <Topbar
+            onOpenShareModal={() => setShareModalOpen(true)}
+            onOpenAuthModal={openAuthModal}
+          />
 
           <main>{renderMainContent()}</main>
 
@@ -307,6 +305,15 @@ function PortalShell() {
         danger={confirmState.danger}
         onCancel={() => setConfirmState((prev) => ({ ...prev, open: false }))}
         onConfirm={confirmState.onConfirm}
+      />
+
+      <AuthModal
+        isOpen={authModalState.open}
+        initialTab={authModalState.tab}
+        hasRegisteredAdmin={hasRegisteredAdmin}
+        onClose={() => setAuthModalState((prev) => ({ ...prev, open: false }))}
+        onLoginSuccess={loginAccount}
+        onRegisterSuccess={registerAccount}
       />
 
       <ToastContainer />

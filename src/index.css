@@ -257,32 +257,125 @@
     0 3px 6px rgba(15, 23, 42, 0.15);
 }
 
-/* Glassmorphism Surfaces */
+/* Glassmorphism + 3D Modern Card System */
 .glass-card {
-  background: rgba(255, 255, 255, 0.78);
+  background: rgba(255, 255, 255, 0.8);
   backdrop-filter: blur(16px);
   -webkit-backdrop-filter: blur(16px);
-  border: 1px solid rgba(255, 255, 255, 0.9);
-  box-shadow: 0 8px 32px rgba(15, 45, 107, 0.06);
-  transition: background 0.3s ease, border-color 0.3s ease, box-shadow 0.25s ease, transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+  border: 1px solid rgba(255, 255, 255, 0.94);
+  box-shadow:
+    0 5px 0 rgba(198, 216, 245, 0.55),
+    0 16px 36px rgba(15, 45, 107, 0.08),
+    inset 0 1.5px 0 rgba(255, 255, 255, 0.95);
+  transition: background 0.3s ease, border-color 0.3s ease, box-shadow 0.25s ease, transform 0.25s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .dark .glass-card {
-  background: rgba(15, 28, 56, 0.75);
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  box-shadow: 0 10px 34px rgba(0, 0, 0, 0.35);
+  background: rgba(15, 28, 56, 0.78);
+  border: 1px solid rgba(148, 184, 255, 0.14);
+  box-shadow:
+    0 5px 0 rgba(4, 10, 26, 0.82),
+    0 18px 38px rgba(0, 0, 0, 0.42),
+    inset 0 1.5px 0 rgba(255, 255, 255, 0.12);
 }
 
 .glass-card-subtle {
-  background: rgba(255, 255, 255, 0.68);
+  background: rgba(255, 255, 255, 0.72);
   backdrop-filter: blur(14px);
   -webkit-backdrop-filter: blur(14px);
-  border: 1px solid rgba(255, 255, 255, 0.85);
+  border: 1px solid rgba(255, 255, 255, 0.88);
 }
 
 .dark .glass-card-subtle {
-  background: rgba(15, 28, 56, 0.62);
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(15, 28, 56, 0.65);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.card-3d-surface {
+  transform-style: preserve-3d;
+  box-shadow:
+    0 6px 0 rgba(193, 212, 242, 0.65),
+    0 22px 44px rgba(15, 45, 107, 0.12),
+    inset 0 1.5px 0 rgba(255, 255, 255, 0.98);
+}
+
+.dark .card-3d-surface {
+  box-shadow:
+    0 6px 0 rgba(3, 8, 22, 0.9),
+    0 24px 48px rgba(0, 0, 0, 0.55),
+    inset 0 1.5px 0 rgba(255, 255, 255, 0.14);
+}
+
+@keyframes card3dEnter {
+  0% {
+    opacity: 0;
+    transform: perspective(1000px) translateY(16px) rotateX(6deg) scale(0.985);
+  }
+  100% {
+    opacity: 1;
+    transform: perspective(1000px) translateY(0) rotateX(0deg) scale(1);
+  }
+}
+
+.card-3d-enter {
+  animation: card3dEnter 0.45s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.card-3d-tilt {
+  position: relative;
+  transform-style: preserve-3d;
+  box-shadow:
+    0 5px 0 rgba(196, 214, 242, 0.65),
+    0 12px 26px rgba(15, 45, 107, 0.08),
+    inset 0 1.5px 0 rgba(255, 255, 255, 0.95);
+  transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.24s ease, border-color 0.22s ease;
+}
+
+.dark .card-3d-tilt {
+  box-shadow:
+    0 5px 0 rgba(4, 10, 26, 0.85),
+    0 14px 28px rgba(0, 0, 0, 0.4),
+    inset 0 1.5px 0 rgba(255, 255, 255, 0.13);
+}
+
+.card-3d-tilt:hover {
+  box-shadow:
+    0 8px 0 rgba(182, 205, 240, 0.78),
+    0 22px 42px rgba(22, 104, 255, 0.16),
+    inset 0 1.5px 0 rgba(255, 255, 255, 1);
+}
+
+.dark .card-3d-tilt:hover {
+  box-shadow:
+    0 8px 0 rgba(3, 8, 22, 0.95),
+    0 22px 42px rgba(0, 0, 0, 0.55),
+    inset 0 1.5px 0 rgba(255, 255, 255, 0.22);
+}
+
+.card-3d-sheen {
+  pointer-events: none;
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  opacity: 0;
+  transition: opacity 0.25s ease;
+  background: radial-gradient(
+    360px circle at var(--mx, 50%) var(--my, 50%),
+    rgba(255, 255, 255, 0.42),
+    transparent 62%
+  );
+}
+
+.dark .card-3d-sheen {
+  background: radial-gradient(
+    360px circle at var(--mx, 50%) var(--my, 50%),
+    rgba(120, 175, 255, 0.16),
+    transparent 62%
+  );
+}
+
+.card-3d-tilt:hover .card-3d-sheen {
+  opacity: 1;
 }
 
 .interactive-card {
@@ -290,12 +383,25 @@
 }
 
 .interactive-card:hover {
-  transform: translateY(-2px);
-  box-shadow: 0 14px 34px rgba(22, 104, 255, 0.12);
+  transform: translateY(-2.5px);
+  box-shadow:
+    0 7px 0 rgba(182, 205, 240, 0.72),
+    0 18px 36px rgba(22, 104, 255, 0.13);
 }
 
 .dark .interactive-card:hover {
-  box-shadow: 0 14px 34px rgba(0, 0, 0, 0.45);
+  box-shadow:
+    0 7px 0 rgba(3, 8, 22, 0.9),
+    0 18px 36px rgba(0, 0, 0, 0.48);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .card-3d-enter {
+    animation: none;
+  }
+  .card-3d-tilt {
+    transform: none !important;
+  }
 }
 
 /* Custom thin scrollbars */

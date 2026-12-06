@@ -6,7 +6,7 @@ import { useLinksStore } from '../store/useLinksStore';
 const HELP_CONTENT = {
   terms: {
     title: 'Ketentuan Penggunaan Portal Sekolah',
-    body: 'Portal School LinkHub ini digunakan untuk memusatkan akses tautan resmi, dokumentasi kegiatan, transparansi pembangunan, dan direktori Google Drive UPTD SDN 1 Gabuskulon. Seluruh dokumen yang ditautkan tunduk pada kebijakan tata kelola arsip sekolah.',
+    body: 'Portal School LinkHub ini digunakan untuk memusatkan akses tautan resmi, dokumentasi kegiatan, transparansi pembangunan, dan direktori Google Drive sekolah. Seluruh dokumen yang ditautkan tunduk pada kebijakan tata kelola arsip sekolah.',
   },
   privacy: {
     title: 'Kebijakan Privasi & Penyimpanan Data',

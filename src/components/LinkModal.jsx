@@ -174,29 +174,9 @@ export default function LinkModal({
               <label className="text-xs font-bold text-slate-700 dark:text-slate-200">
                 URL Tujuan / Google Drive *
               </label>
-              <div className="flex items-center gap-1.5 text-[11px]">
-                <span className="text-slate-400">Contoh cepat:</span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setUrl('https://drive.google.com/drive/folders/1contoh-arsip-sekolah');
-                    setAutoDetectedOnce(false);
-                  }}
-                  className="px-2 py-0.5 rounded-md bg-blue-50 dark:bg-blue-500/15 text-blue-600 dark:text-blue-300 font-semibold hover:underline cursor-pointer"
-                >
-                  Drive Folder
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setUrl('https://docs.google.com/spreadsheets/d/1contoh-rekap-nilai/edit');
-                    setAutoDetectedOnce(false);
-                  }}
-                  className="px-2 py-0.5 rounded-md bg-emerald-50 dark:bg-emerald-500/15 text-emerald-600 dark:text-emerald-300 font-semibold hover:underline cursor-pointer"
-                >
-                  Sheets
-                </button>
-              </div>
+              <span className="text-[11px] text-slate-400">
+                Otomatis deteksi Folder Drive, Sheets, Docs, Forms &amp; Web
+              </span>
             </div>
             <input
               type="text"

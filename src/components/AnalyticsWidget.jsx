@@ -100,7 +100,7 @@ const AnalyticsWidget = memo(function AnalyticsWidget({
   const activePoint = chart.pts[activeIdx] || chart.pts[0];
 
   return (
-    <section className="rounded-3xl glass-card p-5">
+    <section className="rounded-3xl glass-card card-3d-surface card-3d-enter p-5">
       <div className="flex items-center justify-between mb-4">
         <div className="flex items-center gap-2">
           <div className="w-7 h-7 rounded-lg bg-blue-50 dark:bg-blue-500/15 text-blue-600 dark:text-blue-400 flex items-center justify-center">

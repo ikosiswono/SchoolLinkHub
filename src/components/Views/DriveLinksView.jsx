@@ -134,6 +134,7 @@ export default function DriveLinksView({
               onMoveStep={moveLinkStep}
               isFirst={idx === 0}
               isLast={idx === filtered.length - 1}
+              index={idx}
               draggableProps={{
                 draggable: true,
                 onDragStart: () => setDraggedId(link.id),
