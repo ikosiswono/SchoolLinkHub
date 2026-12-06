@@ -240,10 +240,15 @@ export function isAppsScriptEditorUrl(url) {
   return /script\.google\.com/i.test(s) && (/\/projects\//i.test(s) || /\/edit(\?|#|$)/i.test(s));
 }
 
-function buildAppsScriptGetUrl(baseUrl, action, token = '') {
+function buildAppsScriptGetUrl(baseUrl, action, token = '', extraParams = {}) {
   const url = new URL(baseUrl);
   url.searchParams.set('action', action);
   if (token) url.searchParams.set('token', token);
+  Object.entries(extraParams || {}).forEach(([k, v]) => {
+    if (v !== undefined && v !== null && String(v) !== '') {
+      url.searchParams.set(k, String(v));
+    }
+  });
   return url.toString();
 }
 
@@ -264,7 +269,7 @@ async function remoteRequest(action, payload = {}, overrideConfig = null) {
 
   if (isAppsScript) {
     if (isGet) {
-      targetUrl = buildAppsScriptGetUrl(cfg.endpointUrl, action, cfg.apiKey);
+      targetUrl = buildAppsScriptGetUrl(cfg.endpointUrl, action, cfg.apiKey, payload);
     } else {
       // text/plain avoids CORS preflight OPTIONS which Google Apps Script Web App rejects
       fetchOptions.headers = { 'Content-Type': 'text/plain;charset=utf-8' };
@@ -339,13 +344,13 @@ export const apiService = {
     return Boolean(cfg.autoSync && cfg.endpointUrl && cfg.provider !== 'local');
   },
 
-  async fetchPublicState() {
+  async fetchPublicState(portalSlug = '') {
     const cfg = getApiConfig();
     if (!cfg.endpointUrl || cfg.provider === 'local') {
       return { skipped: true, state: sanitizePublicState(loadLocalState()) };
     }
 
-    const res = await remoteRequest('fetchPublic');
+    const res = await remoteRequest('fetchPublic', portalSlug ? { portal: portalSlug } : {});
     const remoteState = res?.data && typeof res.data === 'object' ? res.data : res;
     if (res?.spreadsheetUrl) {
       saveApiConfig({
@@ -370,13 +375,13 @@ export const apiService = {
     };
   },
 
-  async fetchFullState() {
+  async fetchFullState(userEmail = '') {
     const cfg = getApiConfig();
     if (!cfg.endpointUrl || cfg.provider === 'local') {
       return { skipped: true, state: loadLocalState() };
     }
 
-    const res = await remoteRequest('fetch');
+    const res = await remoteRequest('fetch', userEmail ? { userEmail } : {});
     const remoteState = res?.data && typeof res.data === 'object' ? res.data : res;
     if (res?.spreadsheetUrl) {
       saveApiConfig({
@@ -481,12 +486,60 @@ export const apiService = {
     return { ok: true, user: safeUser, localOnly: true };
   },
 
-  async pushFullState(state, actionName = 'syncAll') {
+  async uploadProfileMedia({
+    userEmail,
+    mediaType,
+    base64Data,
+    mimeType,
+    fileName,
+    previewDataUrl,
+  }) {
+    const cfg = getApiConfig();
+    if (!cfg.endpointUrl || cfg.provider === 'local') {
+      return {
+        ok: true,
+        localOnly: true,
+        mediaType,
+        displayImageUrl: previewDataUrl,
+      };
+    }
+
+    try {
+      const res = await remoteRequest('uploadProfileMedia', {
+        userEmail,
+        mediaType,
+        base64Data,
+        mimeType,
+        fileName,
+      });
+      if (res?.spreadsheetUrl) {
+        saveApiConfig({
+          ...cfg,
+          spreadsheetUrl: res.spreadsheetUrl,
+          lastSyncedAt: new Date().toISOString(),
+        });
+      }
+      if (res?.user) {
+        saveAuthSession(res.user);
+      }
+      return res;
+    } catch (err) {
+      if (String(err?.message || '').includes('uploadProfileMedia')) {
+        throw new Error(
+          'Backend Apps Script belum diperbarui ke versi terbaru (perlu re-deploy Code.gs & mengizinkan akses Drive).'
+        );
+      }
+      throw err;
+    }
+  },
+
+  async pushFullState(state, actionName = 'syncAll', userEmail = '') {
     const cfg = getApiConfig();
     if (!cfg.endpointUrl || cfg.provider === 'local') {
       return { skipped: true };
     }
-    const res = await remoteRequest(actionName, { state });
+    const scopedEmail = userEmail || state?.profile?.registeredEmail || '';
+    const res = await remoteRequest(actionName, { state, userEmail: scopedEmail });
     saveApiConfig({
       ...cfg,
       spreadsheetUrl: res?.spreadsheetUrl || cfg.spreadsheetUrl || '',

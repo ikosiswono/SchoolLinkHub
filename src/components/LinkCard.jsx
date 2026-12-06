@@ -14,6 +14,7 @@ import {
   ArrowDown,
 } from 'lucide-react';
 import IconResolver from './IconResolver';
+import DriveImage from './DriveImage';
 import { formatCompactNumber, getCardTheme } from '../utils/driveParser';
 
 export default function LinkCard({
@@ -163,13 +164,20 @@ export default function LinkCard({
         )}
 
         {isPublicMode ? (
-          <div className="flex items-center gap-2 mt-1 text-[11px] text-slate-500 dark:text-slate-400">
+          <div className="flex flex-wrap items-center gap-2 mt-1 text-[11px] text-slate-500 dark:text-slate-400">
             <span>{link.category}</span>
             {link.ownerName && (
               <>
                 <span>•</span>
-                <span className="font-medium text-emerald-700 dark:text-emerald-300">
-                  Dibagikan oleh {link.ownerName}
+                <span className="inline-flex items-center gap-1.5 font-medium text-emerald-700 dark:text-emerald-300">
+                  {link.ownerAvatarUrl && (
+                    <DriveImage
+                      src={link.ownerAvatarUrl}
+                      alt={link.ownerName}
+                      className="w-4 h-4 rounded-full object-cover ring-1 ring-emerald-400/40 shrink-0"
+                    />
+                  )}
+                  <span>Dibagikan oleh {link.ownerName}</span>
                 </span>
               </>
             )}

@@ -36,6 +36,7 @@ function PortalShell() {
     registerAccount,
     loginAccount,
     updateProfile,
+    uploadProfileImage,
     upsertLink,
     deleteLink,
     deleteCategory,
@@ -284,6 +285,7 @@ function PortalShell() {
             profile={appState.profile}
             onClose={() => setProfileModalOpen(false)}
             onSave={updateProfile}
+            onUploadMedia={uploadProfileImage}
           />
 
           <ConfirmModal

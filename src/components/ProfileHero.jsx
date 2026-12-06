@@ -1,10 +1,11 @@
-import React, { useState } from 'react';
+import React from 'react';
 import {
   BadgeCheck,
   MapPin,
   Pencil,
   School,
 } from 'lucide-react';
+import DriveImage from './DriveImage';
 import SocialIcon from './SocialIcon';
 import { useLinksStore } from '../store/useLinksStore';
 
@@ -21,10 +22,7 @@ export default function ProfileHero({ onOpenProfileModal }) {
   const { appState, isPublicMode } = useLinksStore();
   const { profile } = appState;
 
-  const [bannerError, setBannerError] = useState(false);
-  const [avatarError, setAvatarError] = useState(false);
-
-  const initials = (profile.name || 'IS')
+  const initials = (profile.name || 'PS')
     .split(' ')
     .map((part) => part[0])
     .join('')
@@ -37,18 +35,16 @@ export default function ProfileHero({ onOpenProfileModal }) {
     <section className="relative rounded-3xl overflow-hidden glass-card card-3d-surface card-3d-enter mt-2 mb-6">
       {/* Banner Illustration Area */}
       <div className="relative h-48 sm:h-60 md:h-72 w-full overflow-hidden bg-gradient-to-br from-sky-400 via-blue-500 to-indigo-700">
-        {!bannerError && profile.bannerUrl ? (
-          <img
-            src={profile.bannerUrl}
-            alt={`Banner ${profile.institution}`}
-            onError={() => setBannerError(true)}
-            className="w-full h-full object-cover object-[50%_18%] scale-[1.01]"
-          />
-        ) : (
-          <div className="w-full h-full flex items-center justify-center bg-gradient-to-r from-sky-500 via-blue-600 to-indigo-700">
-            <School className="w-20 h-20 text-white/25" />
-          </div>
-        )}
+        <DriveImage
+          src={profile.bannerUrl}
+          alt={`Banner ${profile.institution}`}
+          className="w-full h-full object-cover object-[50%_18%] scale-[1.01]"
+          fallback={
+            <div className="w-full h-full flex items-center justify-center bg-gradient-to-r from-sky-500 via-blue-600 to-indigo-700">
+              <School className="w-20 h-20 text-white/25" />
+            </div>
+          }
+        />
 
         {/* Top subtle contrast & Bottom smooth fade into content surface */}
         <div className="absolute inset-0 bg-gradient-to-b from-slate-950/15 via-transparent to-[#f4f8ff] dark:to-[#0f1c38]" />
@@ -74,16 +70,12 @@ export default function ProfileHero({ onOpenProfileModal }) {
           <div className="relative shrink-0 self-start sm:self-end">
             <div className="w-28 h-28 sm:w-34 sm:h-34 rounded-full p-1.5 bg-gradient-to-br from-cyan-400 via-white to-blue-500 shadow-xl shadow-blue-900/15">
               <div className="w-full h-full rounded-full overflow-hidden bg-gradient-to-br from-blue-600 to-indigo-700 ring-2 ring-white dark:ring-[#0f1c38] flex items-center justify-center">
-                {!avatarError && profile.avatarUrl ? (
-                  <img
-                    src={profile.avatarUrl}
-                    alt={profile.name}
-                    onError={() => setAvatarError(true)}
-                    className="w-full h-full object-cover"
-                  />
-                ) : (
-                  <span className="text-2xl font-extrabold text-white">{initials}</span>
-                )}
+                <DriveImage
+                  src={profile.avatarUrl}
+                  alt={profile.name}
+                  className="w-full h-full object-cover"
+                  fallback={<span className="text-2xl font-extrabold text-white">{initials}</span>}
+                />
               </div>
             </div>
             {profile.verified && (

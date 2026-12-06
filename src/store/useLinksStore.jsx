@@ -87,16 +87,22 @@ export function LinksStoreProvider({ children }) {
   }, []);
 
   // Initial hydrate from connected Google Apps Script:
-  // Public visitors ONLY fetch sanitized public links (no dashboard stats or hidden links)
+  // Public visitors ONLY fetch sanitized public links (optional ?portal=slug filter),
+  // whereas logged-in users load ONLY their own isolated profile, Drive media, and links.
   useEffect(() => {
     const cfg = getApiConfig();
     if (!cfg.autoSync || !cfg.endpointUrl || cfg.provider === 'local') return;
 
+    const portalSlug =
+      typeof window !== 'undefined'
+        ? new URLSearchParams(window.location.search).get('portal') || ''
+        : '';
+
     let cancelled = false;
     setSyncStatus('syncing');
     const loader = currentUser
-      ? apiService.fetchFullState()
-      : apiService.fetchPublicState();
+      ? apiService.fetchFullState(currentUser.googleEmail)
+      : apiService.fetchPublicState(portalSlug);
 
     loader
       .then((res) => {
@@ -266,13 +272,77 @@ export function LinksStoreProvider({ children }) {
   const updateProfile = useCallback(
     (profilePatch) => {
       if (!currentUser) return;
-      const nextProfile = { ...appState.profile, ...profilePatch };
+      const nextProfile = {
+        ...appState.profile,
+        ...profilePatch,
+        registeredEmail: currentUser.googleEmail,
+      };
       setAppState((prev) => ({
         ...prev,
         profile: nextProfile,
       }));
-      apiService.syncAction('updateProfile', { profile: nextProfile });
+      const nextSessionUser = {
+        ...currentUser,
+        fullName: nextProfile.name || currentUser.fullName,
+        role: nextProfile.role || currentUser.role,
+        institution: nextProfile.institution || currentUser.institution,
+        location: nextProfile.location || currentUser.location,
+        avatarUrl: nextProfile.avatarUrl || currentUser.avatarUrl,
+        bannerUrl: nextProfile.bannerUrl || currentUser.bannerUrl,
+        publicSlug: nextProfile.publicSlug || currentUser.publicSlug,
+      };
+      setCurrentUser(nextSessionUser);
+      saveAuthSession(nextSessionUser);
+      apiService.syncAction('updateProfile', {
+        profile: nextProfile,
+        userEmail: currentUser.googleEmail,
+      });
       addToast('Profil sekolah diperbarui');
+    },
+    [currentUser, appState.profile, addToast]
+  );
+
+  const uploadProfileImage = useCallback(
+    async (preparedImage) => {
+      if (!currentUser) {
+        throw new Error('Silakan login terlebih dahulu.');
+      }
+      setSyncStatus('syncing');
+      try {
+        const res = await apiService.uploadProfileMedia({
+          userEmail: currentUser.googleEmail,
+          ...preparedImage,
+        });
+        const nextUrl = res.displayImageUrl;
+        const field = preparedImage.mediaType === 'banner' ? 'bannerUrl' : 'avatarUrl';
+
+        const nextProfile = res.profile
+          ? { ...appState.profile, ...res.profile, [field]: nextUrl }
+          : { ...appState.profile, [field]: nextUrl };
+
+        setAppState((prev) => ({
+          ...prev,
+          profile: nextProfile,
+        }));
+
+        const nextUser = res.user
+          ? { ...currentUser, ...res.user, [field]: nextUrl }
+          : { ...currentUser, [field]: nextUrl };
+        setCurrentUser(nextUser);
+        saveAuthSession(nextUser);
+        setSyncStatus('synced');
+
+        addToast(
+          res.localOnly
+            ? `${preparedImage.mediaType === 'banner' ? 'Banner' : 'Avatar'} diperbarui di cache lokal`
+            : `${preparedImage.mediaType === 'banner' ? 'Banner' : 'Avatar'} disimpan ke Drive & Google Sheets!`
+        );
+        return res;
+      } catch (err) {
+        setSyncStatus('error');
+        addToast(err.message || 'Gagal mengunggah gambar', 'error');
+        throw err;
+      }
     },
     [currentUser, appState.profile, addToast]
   );
@@ -330,7 +400,10 @@ export function LinksStoreProvider({ children }) {
         return { ...prev, links: nextLinks };
       });
 
-      apiService.syncAction('saveLink', { link: prepared });
+      apiService.syncAction('saveLink', {
+        link: prepared,
+        userEmail: currentUser.googleEmail,
+      });
       addToast(isEdit ? 'Tautan berhasil diperbarui' : 'Link baru berhasil ditambah');
       return prepared;
     },
@@ -348,7 +421,10 @@ export function LinksStoreProvider({ children }) {
             ? { ...prev.appearance, highlightLinkId: '' }
             : prev.appearance,
       }));
-      apiService.syncAction('deleteLink', { id: linkId });
+      apiService.syncAction('deleteLink', {
+        id: linkId,
+        userEmail: currentUser.googleEmail,
+      });
       addToast('Tautan dihapus', 'info');
     },
     [currentUser, addToast]
@@ -364,7 +440,10 @@ export function LinksStoreProvider({ children }) {
         ...prev,
         links: prev.links.map((item) => (item.id === linkId ? updated : item)),
       }));
-      apiService.syncAction('saveLink', { link: updated });
+      apiService.syncAction('saveLink', {
+        link: updated,
+        userEmail: currentUser.googleEmail,
+      });
       addToast(updated.pinned ? 'Tautan di-pin ke posisi teratas' : 'Pin tautan dilepas', 'info');
     },
     [currentUser, appState.links, addToast]
@@ -380,7 +459,10 @@ export function LinksStoreProvider({ children }) {
         ...prev,
         links: prev.links.map((item) => (item.id === linkId ? updated : item)),
       }));
-      apiService.syncAction('saveLink', { link: updated });
+      apiService.syncAction('saveLink', {
+        link: updated,
+        userEmail: currentUser.googleEmail,
+      });
       addToast(updated.visible ? 'Tautan dibagikan ke publik' : 'Tautan dipindahkan ke arsip privat', 'info');
     },
     [currentUser, appState.links, addToast]
@@ -397,7 +479,10 @@ export function LinksStoreProvider({ children }) {
       const [moved] = list.splice(fromIdx, 1);
       list.splice(toIdx, 0, moved);
       setAppState((prev) => ({ ...prev, links: list }));
-      apiService.syncAction('reorderLinks', { links: list });
+      apiService.syncAction('reorderLinks', {
+        links: list,
+        userEmail: currentUser.googleEmail,
+      });
     },
     [currentUser, appState.links]
   );
@@ -412,7 +497,10 @@ export function LinksStoreProvider({ children }) {
       if (swapIdx < 0 || swapIdx >= list.length) return;
       [list[idx], list[swapIdx]] = [list[swapIdx], list[idx]];
       setAppState((prev) => ({ ...prev, links: list }));
-      apiService.syncAction('reorderLinks', { links: list });
+      apiService.syncAction('reorderLinks', {
+        links: list,
+        userEmail: currentUser.googleEmail,
+      });
     },
     [currentUser, appState.links]
   );
@@ -616,7 +704,11 @@ export function LinksStoreProvider({ children }) {
     if (!currentUser) return { ok: false };
     setSyncStatus('syncing');
     try {
-      const res = await apiService.pushFullState(appState, 'syncAll');
+      const res = await apiService.pushFullState(
+        appState,
+        'syncAll',
+        currentUser.googleEmail
+      );
       if (res?.skipped) {
         setSyncStatus('idle');
         addToast('Atur dan simpan URL endpoint Apps Script terlebih dahulu', 'error');
@@ -636,7 +728,7 @@ export function LinksStoreProvider({ children }) {
     if (!currentUser) return { ok: false };
     setSyncStatus('syncing');
     try {
-      const res = await apiService.fetchFullState();
+      const res = await apiService.fetchFullState(currentUser.googleEmail);
       if (res?.skipped) {
         setSyncStatus('idle');
         addToast('Atur dan simpan URL endpoint Apps Script terlebih dahulu', 'error');
@@ -677,6 +769,7 @@ export function LinksStoreProvider({ children }) {
       syncStatus,
       toggleDarkMode,
       updateProfile,
+      uploadProfileImage,
       updateAppearance,
       upsertLink,
       deleteLink,
@@ -714,6 +807,7 @@ export function LinksStoreProvider({ children }) {
       syncStatus,
       toggleDarkMode,
       updateProfile,
+      uploadProfileImage,
       updateAppearance,
       upsertLink,
       deleteLink,

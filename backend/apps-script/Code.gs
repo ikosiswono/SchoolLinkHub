@@ -16,12 +16,14 @@
 // Opsional: isi token rahasia jika ingin membatasi akses tulis/baca, lalu samakan dengan kolom API Key di Settings.
 var EXPECTED_TOKEN = '';
 var SPREADSHEET_TITLE = 'Database School LinkHub & Drive Portal';
+var MEDIA_ROOT_FOLDER_ID = '1FYkt9mJt9RHt3BlmdRYLxnWX596beUdr';
 
 var SHEET_CONFIG = 'Config';
 var SHEET_CATEGORIES = 'Categories';
 var SHEET_LINKS = 'Links';
 var SHEET_LOGS = 'Logs';
 var SHEET_USERS = 'Users';
+var SHEET_MEDIA = 'UserMedia';
 
 function doGet(e) {
   try {
@@ -44,7 +46,7 @@ function doGet(e) {
     }
 
     if (action === 'fetchPublic') {
-      var publicState = readPublicState_(ss);
+      var publicState = readPublicState_(ss, params.portal || '');
       return jsonResponse_({
         ok: true,
         publicOnly: true,
@@ -55,7 +57,7 @@ function doGet(e) {
       });
     }
 
-    var state = readFullState_(ss);
+    var state = readFullState_(ss, params.userEmail || '');
     return jsonResponse_({
       ok: true,
       spreadsheetUrl: ss.getUrl(),
@@ -92,7 +94,7 @@ function doPost(e) {
       return jsonResponse_({
         ok: true,
         spreadsheetUrl: ss.getUrl(),
-        data: readFullState_(ss),
+        data: readFullState_(ss, payload.userEmail || ''),
       });
     }
 
@@ -101,13 +103,14 @@ function doPost(e) {
         ok: true,
         publicOnly: true,
         spreadsheetUrl: ss.getUrl(),
-        data: readPublicState_(ss),
+        data: readPublicState_(ss, payload.portalSlug || ''),
       });
     }
 
     if (action === 'syncAll' || action === 'resetData') {
       var targetState = payload.state || payload;
-      writeFullState_(ss, targetState);
+      var syncEmail = payload.userEmail || (targetState.profile && targetState.profile.registeredEmail) || '';
+      writeFullState_(ss, targetState, syncEmail);
       return jsonResponse_({
         ok: true,
         message: action === 'resetData' ? 'Data Spreadsheet direset.' : 'Semua data tersinkronisasi.',
@@ -117,25 +120,30 @@ function doPost(e) {
     }
 
     if (action === 'saveLink') {
-      upsertLinkRow_(ss, payload.link);
-      return jsonResponse_({ ok: true, syncedAt: new Date().toISOString() });
+      var savedLink = upsertLinkRow_(ss, payload.link, payload.userEmail || '');
+      return jsonResponse_({ ok: true, link: savedLink, syncedAt: new Date().toISOString() });
     }
 
     if (action === 'deleteLink') {
-      deleteLinkRow_(ss, payload.id);
+      deleteLinkRow_(ss, payload.id, payload.userEmail || '');
       return jsonResponse_({ ok: true, syncedAt: new Date().toISOString() });
     }
 
     if (action === 'reorderLinks') {
       if (Array.isArray(payload.links)) {
-        writeLinksSheet_(ss, payload.links);
+        writeLinksSheetScoped_(ss, payload.links, payload.userEmail || '');
       }
       return jsonResponse_({ ok: true, syncedAt: new Date().toISOString() });
     }
 
     if (action === 'updateProfile') {
-      upsertConfigKey_(ss, 'profile', payload.profile);
-      return jsonResponse_({ ok: true, syncedAt: new Date().toISOString() });
+      var savedProf = updateUserProfile_(ss, payload.profile, payload.userEmail || '');
+      return jsonResponse_({ ok: true, profile: savedProf, syncedAt: new Date().toISOString() });
+    }
+
+    if (action === 'uploadProfileMedia') {
+      var mediaRes = uploadProfileMedia_(ss, payload);
+      return jsonResponse_(mediaRes);
     }
 
     if (action === 'updateAppearance') {
@@ -280,6 +288,30 @@ function ensureSheets_(ss) {
     'registeredAt',
     'lastLoginAt',
     'status',
+    'tagline',
+    'publicSlug',
+    'avatarUrl',
+    'bannerUrl',
+    'driveFolderId',
+    'driveFolderName',
+    'socials_json',
+  ]);
+  ensureSheetWithHeaders_(ss, SHEET_MEDIA, [
+    'id',
+    'userId',
+    'googleEmail',
+    'fullName',
+    'mediaType',
+    'folderId',
+    'folderName',
+    'fileId',
+    'fileName',
+    'driveFileUrl',
+    'displayImageUrl',
+    'mimeType',
+    'sizeBytes',
+    'status',
+    'uploadedAt',
   ]);
 
   var defaultSheet = ss.getSheetByName('Sheet1');
@@ -464,32 +496,106 @@ function writeLinksSheet_(ss, links) {
   sheet.getRange(2, 1, rows.length, 18).setValues(rows);
 }
 
-function upsertLinkRow_(ss, link) {
-  if (!link || !link.id) return;
+function writeLinksSheetScoped_(ss, scopedLinks, userEmail) {
+  var email = String(userEmail || '').trim().toLowerCase();
+  if (!email) {
+    writeLinksSheet_(ss, scopedLinks);
+    return;
+  }
+
+  var existingAll = readLinksSheet_(ss);
+  var primary = findPrimaryUser_(ss);
+  var isPrimary = primary && primary.googleEmail === email;
+  var keptOther = [];
+
+  for (var i = 0; i < existingAll.length; i++) {
+    var item = existingAll[i];
+    var owner = String(item.ownerEmail || '').trim().toLowerCase();
+    var belongsToCaller = owner === email || (isPrimary && !owner);
+    if (!belongsToCaller) {
+      keptOther.push(item);
+    }
+  }
+
+  var merged = [];
+  for (var j = 0; j < scopedLinks.length; j++) {
+    var sl = scopedLinks[j];
+    merged.push(
+      Object.assign
+        ? Object.assign({}, sl, { ownerEmail: sl.ownerEmail || email })
+        : (function (src) {
+            var copy = {};
+            for (var k in src) copy[k] = src[k];
+            copy.ownerEmail = src.ownerEmail || email;
+            return copy;
+          })(sl)
+    );
+  }
+  for (var m = 0; m < keptOther.length; m++) {
+    merged.push(keptOther[m]);
+  }
+  writeLinksSheet_(ss, merged);
+}
+
+function upsertLinkRow_(ss, link, callerEmail) {
+  if (!link || !link.id) return null;
+  var email = String(callerEmail || link.ownerEmail || '').trim().toLowerCase();
+  var prepared = {};
+  for (var k in link) prepared[k] = link[k];
+  if (email && !prepared.ownerEmail) {
+    prepared.ownerEmail = email;
+  }
+  if (email && !prepared.ownerName) {
+    var ownerUser = findUserByEmail_(ss, email);
+    if (ownerUser && ownerUser.fullName) {
+      prepared.ownerName = ownerUser.fullName;
+    }
+  }
+
   var sheet = ss.getSheetByName(SHEET_LINKS);
   var lastRow = sheet.getLastRow();
+  var primary = findPrimaryUser_(ss);
+  var isPrimary = primary && email && primary.googleEmail === email;
 
   if (lastRow >= 2) {
-    var ids = sheet.getRange(2, 2, lastRow - 1, 1).getValues();
-    for (var i = 0; i < ids.length; i++) {
-      if (String(ids[i][0]) === String(link.id)) {
-        var existingOrder = sheet.getRange(i + 2, 1).getValue() || i + 1;
-        sheet.getRange(i + 2, 1, 1, 18).setValues([linkToRow_(link, existingOrder)]);
-        return;
+    var numCols = Math.max(16, Math.min(18, sheet.getLastColumn() || 16));
+    var rows = sheet.getRange(2, 1, lastRow - 1, numCols).getValues();
+    for (var i = 0; i < rows.length; i++) {
+      if (String(rows[i][1]) === String(prepared.id)) {
+        var existingOwner = numCols >= 17 ? String(rows[i][16] || '').trim().toLowerCase() : '';
+        if (existingOwner && email && existingOwner !== email && !isPrimary) {
+          throw new Error('Tidak memiliki izin mengubah tautan milik pengguna lain.');
+        }
+        if (existingOwner && !prepared.ownerEmail) {
+          prepared.ownerEmail = existingOwner;
+        }
+        var existingOrder = rows[i][0] || i + 1;
+        sheet.getRange(i + 2, 1, 1, 18).setValues([linkToRow_(prepared, existingOrder)]);
+        return prepared;
       }
     }
   }
-  sheet.appendRow(linkToRow_(link, lastRow));
+  sheet.appendRow(linkToRow_(prepared, lastRow));
+  return prepared;
 }
 
-function deleteLinkRow_(ss, linkId) {
+function deleteLinkRow_(ss, linkId, callerEmail) {
   if (!linkId) return;
+  var email = String(callerEmail || '').trim().toLowerCase();
   var sheet = ss.getSheetByName(SHEET_LINKS);
   var lastRow = sheet.getLastRow();
   if (lastRow < 2) return;
-  var ids = sheet.getRange(2, 2, lastRow - 1, 1).getValues();
-  for (var i = ids.length - 1; i >= 0; i--) {
-    if (String(ids[i][0]) === String(linkId)) {
+  var numCols = Math.max(16, Math.min(18, sheet.getLastColumn() || 16));
+  var rows = sheet.getRange(2, 1, lastRow - 1, numCols).getValues();
+  var primary = findPrimaryUser_(ss);
+  var isPrimary = primary && email && primary.googleEmail === email;
+
+  for (var i = rows.length - 1; i >= 0; i--) {
+    if (String(rows[i][1]) === String(linkId)) {
+      var existingOwner = numCols >= 17 ? String(rows[i][16] || '').trim().toLowerCase() : '';
+      if (existingOwner && email && existingOwner !== email && !isPrimary) {
+        throw new Error('Tidak memiliki izin menghapus tautan milik pengguna lain.');
+      }
       sheet.deleteRow(i + 2);
     }
   }
@@ -606,15 +712,235 @@ function trackClickRow_(ss, linkId, sourceLabel, isNewVisitor, isUniqueLinkClick
   newLogRange.setFontWeight('normal');
 }
 
-function readFullState_(ss) {
+function buildUserFolderName_(fullName, email) {
+  var safeName = String(fullName || 'Pengguna')
+    .replace(/[\\/:*?"<>|#%]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  var safeEmail = String(email || '')
+    .trim()
+    .toLowerCase()
+    .replace(/[\\/:*?"<>|#%]+/g, '_');
+  if (!safeEmail) return safeName || 'Pengguna';
+  return (safeName || 'Pengguna') + ' - ' + safeEmail;
+}
+
+function ensureUserDriveFolder_(fullName, email, existingFolderId) {
+  if (typeof DriveApp === 'undefined') {
+    return null;
+  }
+
+  var rootFolder = DriveApp.getFolderById(MEDIA_ROOT_FOLDER_ID);
+  if (existingFolderId) {
+    try {
+      var existing = DriveApp.getFolderById(existingFolderId);
+      if (existing && !existing.isTrashed()) {
+        return {
+          folder: existing,
+          folderId: existing.getId(),
+          folderName: existing.getName(),
+        };
+      }
+    } catch (e) {
+      // Lanjut buat folder baru jika folder lama sudah dihapus
+    }
+  }
+
+  var targetName = buildUserFolderName_(fullName, email);
+  var iter = rootFolder.getFoldersByName(targetName);
+  while (iter.hasNext()) {
+    var candidate = iter.next();
+    if (!candidate.isTrashed()) {
+      return {
+        folder: candidate,
+        folderId: candidate.getId(),
+        folderName: candidate.getName(),
+      };
+    }
+  }
+
+  var created = rootFolder.createFolder(targetName);
+  return {
+    folder: created,
+    folderId: created.getId(),
+    folderName: created.getName(),
+  };
+}
+
+function parseJsonSafe_(str, fallback) {
+  if (!str) return fallback;
+  try {
+    return JSON.parse(str);
+  } catch (e) {
+    return fallback;
+  }
+}
+
+function readAllUsers_(ss) {
+  var sheet = ss.getSheetByName(SHEET_USERS);
+  if (!sheet) return [];
+  var lastRow = sheet.getLastRow();
+  if (lastRow < 2) return [];
+
+  var numCols = Math.max(11, Math.min(18, sheet.getLastColumn() || 11));
+  var rows = sheet.getRange(2, 1, lastRow - 1, numCols).getValues();
+  var list = [];
+
+  for (var i = 0; i < rows.length; i++) {
+    var r = rows[i];
+    var email = String(r[1] || '').trim().toLowerCase();
+    if (!email) continue;
+    list.push({
+      rowIndex: i + 2,
+      id: String(r[0] || ''),
+      googleEmail: email,
+      fullName: String(r[2] || ''),
+      role: String(r[3] || ''),
+      institution: String(r[4] || ''),
+      location: String(r[5] || ''),
+      passwordHash: String(r[6] || ''),
+      verified: r[7] === true || String(r[7]).toLowerCase() === 'true',
+      registeredAt: String(r[8] || ''),
+      lastLoginAt: String(r[9] || ''),
+      status: String(r[10] || 'active'),
+      tagline: numCols >= 12 ? String(r[11] || '') : '',
+      publicSlug: numCols >= 13 ? String(r[12] || '') : '',
+      avatarUrl: numCols >= 14 ? String(r[13] || '') : '',
+      bannerUrl: numCols >= 15 ? String(r[14] || '') : '',
+      driveFolderId: numCols >= 16 ? String(r[15] || '') : '',
+      driveFolderName: numCols >= 17 ? String(r[16] || '') : '',
+      socials: numCols >= 18 ? parseJsonSafe_(r[17], []) : [],
+    });
+  }
+  return list;
+}
+
+function findUserByEmail_(ss, email) {
+  var clean = String(email || '').trim().toLowerCase();
+  if (!clean) return null;
+  var users = readAllUsers_(ss);
+  for (var i = 0; i < users.length; i++) {
+    if (users[i].googleEmail === clean) return users[i];
+  }
+  return null;
+}
+
+function findPrimaryUser_(ss) {
+  var users = readAllUsers_(ss);
+  for (var i = 0; i < users.length; i++) {
+    if (users[i].status === 'active') return users[i];
+  }
+  return users[0] || null;
+}
+
+function findUserBySlug_(ss, slug) {
+  var clean = String(slug || '').trim().toLowerCase();
+  if (!clean) return null;
+  var users = readAllUsers_(ss);
+  for (var i = 0; i < users.length; i++) {
+    if (users[i].status === 'active' && String(users[i].publicSlug || '').toLowerCase() === clean) {
+      return users[i];
+    }
+  }
+  return null;
+}
+
+function isPrimaryUser_(ss, email) {
+  var primary = findPrimaryUser_(ss);
+  return Boolean(primary && email && primary.googleEmail === String(email || '').trim().toLowerCase());
+}
+
+function generateUniqueSlug_(ss, baseText, excludeEmail) {
+  var base = String(baseText || 'portal-sekolah')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-|-$/g, '') || 'portal-sekolah';
+  var users = readAllUsers_(ss);
+  var used = {};
+  var excl = String(excludeEmail || '').trim().toLowerCase();
+
+  for (var i = 0; i < users.length; i++) {
+    if (excl && users[i].googleEmail === excl) continue;
+    var s = String(users[i].publicSlug || '').toLowerCase();
+    if (s) used[s] = true;
+  }
+
+  if (!used[base]) return base;
+  var idx = 2;
+  while (used[base + '-' + idx]) idx++;
+  return base + '-' + idx;
+}
+
+function userToSafeClientUser_(u) {
+  return {
+    id: u.id,
+    googleEmail: u.googleEmail,
+    fullName: u.fullName,
+    role: u.role,
+    institution: u.institution,
+    location: u.location,
+    tagline: u.tagline || '',
+    publicSlug: u.publicSlug || '',
+    avatarUrl: u.avatarUrl || '/images/avatar-operator.jpg',
+    bannerUrl: u.bannerUrl || '/images/school-banner.jpg',
+    driveFolderName: u.driveFolderName || '',
+    verified: Boolean(u.verified),
+    registeredAt: u.registeredAt || '',
+    socials: Array.isArray(u.socials) ? u.socials : [],
+  };
+}
+
+function userToProfile_(u, fallbackCfgProfile) {
+  var fb = fallbackCfgProfile || {};
+  return {
+    name: u.fullName || fb.name || 'Portal Sekolah',
+    verified: Boolean(u.verified),
+    role: u.role || fb.role || 'Direktori Tautan & Google Drive Sekolah',
+    institution: u.institution || fb.institution || 'Portal Resmi Sekolah',
+    location: u.location || fb.location || 'Indonesia',
+    tagline: u.tagline || fb.tagline || 'Portal Tautan & Direktori Google Drive Sekolah',
+    avatarUrl: u.avatarUrl || fb.avatarUrl || '/images/avatar-operator.jpg',
+    bannerUrl: u.bannerUrl || fb.bannerUrl || '/images/school-banner.jpg',
+    publicSlug: u.publicSlug || fb.publicSlug || 'portal-sekolah',
+    registeredEmail: u.googleEmail,
+    socials: Array.isArray(u.socials) && u.socials.length > 0 ? u.socials : (Array.isArray(fb.socials) ? fb.socials : []),
+  };
+}
+
+function filterLinksForUser_(allLinks, userEmail, isPrimary) {
+  var email = String(userEmail || '').trim().toLowerCase();
+  if (!email) return allLinks;
+  var out = [];
+  for (var i = 0; i < allLinks.length; i++) {
+    var l = allLinks[i];
+    var owner = String(l.ownerEmail || '').trim().toLowerCase();
+    if (owner === email || (isPrimary && !owner)) {
+      out.push(l);
+    }
+  }
+  return out;
+}
+
+function readFullState_(ss, userEmail) {
   var cfg = readConfigMap_(ss);
   var analyticsMeta = cfg.analytics_meta || {};
+  var allLinks = readLinksSheet_(ss);
+  var cleanEmail = String(userEmail || '').trim().toLowerCase();
+  var targetUser = cleanEmail ? findUserByEmail_(ss, cleanEmail) : null;
+  var primary = findPrimaryUser_(ss);
+  var isPrimary = Boolean(targetUser && primary && primary.googleEmail === targetUser.googleEmail);
+
+  var resolvedProfile = targetUser
+    ? userToProfile_(targetUser, isPrimary ? cfg.profile : null)
+    : (cfg.profile || (primary ? userToProfile_(primary, cfg.profile) : null));
+  var scopedLinks = cleanEmail ? filterLinksForUser_(allLinks, cleanEmail, isPrimary) : allLinks;
+
   return {
     version: '3.0.0',
     hasRegisteredAdmin: countUsers_(ss) > 0,
-    profile: cfg.profile || null,
+    profile: resolvedProfile,
     categories: readCategoriesSheet_(ss),
-    links: readLinksSheet_(ss),
+    links: scopedLinks,
     analytics: {
       baseTotalClicks: Number(analyticsMeta.baseTotalClicks) || 0,
       visitors: Number(analyticsMeta.visitors) || 0,
@@ -628,9 +954,21 @@ function readFullState_(ss) {
   };
 }
 
-function readPublicState_(ss) {
+function readPublicState_(ss, portalSlug) {
   var cfg = readConfigMap_(ss);
-  var rawProfile = cfg.profile || null;
+  var users = readAllUsers_(ss);
+  var userByEmail = {};
+  for (var uIdx = 0; uIdx < users.length; uIdx++) {
+    userByEmail[users[uIdx].googleEmail] = users[uIdx];
+  }
+
+  var slugClean = String(portalSlug || '').trim().toLowerCase();
+  var targetUser = slugClean ? findUserBySlug_(ss, slugClean) : findPrimaryUser_(ss);
+  var primaryUser = findPrimaryUser_(ss);
+  var rawProfile = targetUser
+    ? userToProfile_(targetUser, isPrimaryUser_(ss, targetUser.googleEmail) ? cfg.profile : null)
+    : (cfg.profile || null);
+
   var safeProfile = rawProfile
     ? {
         name: rawProfile.name || 'Portal Sekolah',
@@ -651,6 +989,14 @@ function readPublicState_(ss) {
   for (var i = 0; i < allLinks.length; i++) {
     var l = allLinks[i];
     if (!l.visible) continue;
+    var linkOwnerEmail = String(l.ownerEmail || '').trim().toLowerCase();
+    if (slugClean && targetUser) {
+      var targetIsPrimary = primaryUser && primaryUser.googleEmail === targetUser.googleEmail;
+      if (linkOwnerEmail !== targetUser.googleEmail && !(targetIsPrimary && !linkOwnerEmail)) {
+        continue;
+      }
+    }
+    var ownerRecord = linkOwnerEmail ? userByEmail[linkOwnerEmail] : null;
     publicLinks.push({
       id: l.id,
       title: l.title,
@@ -667,14 +1013,16 @@ function readPublicState_(ss) {
       clicks: 0,
       tags: Array.isArray(l.tags) ? l.tags : [],
       createdAt: l.createdAt,
-      ownerName: l.ownerName || '',
+      ownerName: l.ownerName || (ownerRecord ? ownerRecord.fullName : ''),
+      ownerAvatarUrl: ownerRecord ? ownerRecord.avatarUrl : '',
+      ownerSlug: ownerRecord ? ownerRecord.publicSlug : '',
     });
   }
 
   var rawAppearance = cfg.appearance || {};
   return {
     version: '3.0.0',
-    hasRegisteredAdmin: countUsers_(ss) > 0,
+    hasRegisteredAdmin: users.length > 0,
     profile: safeProfile,
     categories: readCategoriesSheet_(ss),
     links: publicLinks,
@@ -833,6 +1181,20 @@ function registerUser_(ss, payload) {
     }
   }
 
+  var folderInfo = null;
+  try {
+    folderInfo = ensureUserDriveFolder_(fullName, email, '');
+  } catch (driveErr) {
+    folderInfo = null;
+  }
+
+  var folderName = (folderInfo && folderInfo.folderName) || buildUserFolderName_(fullName, email);
+  var folderId = (folderInfo && folderInfo.folderId) || '';
+  var slug = generateUniqueSlug_(ss, institution + '-' + fullName, email);
+  var defaultAvatar = '/images/avatar-operator.jpg';
+  var defaultBanner = '/images/school-banner.jpg';
+  var defaultTagline = 'Portal Tautan & Direktori Google Drive Sekolah';
+
   var now = new Date().toISOString();
   var userId = 'usr-' + Date.now();
   sheet.appendRow([
@@ -847,6 +1209,13 @@ function registerUser_(ss, payload) {
     now,
     now,
     'active',
+    defaultTagline,
+    slug,
+    defaultAvatar,
+    defaultBanner,
+    folderId,
+    folderName,
+    '[]',
   ]);
 
   var cfg = readConfigMap_(ss);
@@ -855,19 +1224,15 @@ function registerUser_(ss, payload) {
     !currentProfile.registeredEmail || payload.updateProfile === true;
 
   if (shouldSetProfile) {
-    var slug = institution
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, '-')
-      .replace(/^-|-$/g, '');
     var updatedProfile = {
       name: fullName,
       verified: true,
       role: role,
       institution: institution,
       location: location || 'Indonesia',
-      tagline: currentProfile.tagline || 'Portal Tautan & Direktori Google Drive Sekolah',
-      avatarUrl: currentProfile.avatarUrl || '/images/avatar-operator.jpg',
-      bannerUrl: currentProfile.bannerUrl || '/images/school-banner.jpg',
+      tagline: currentProfile.tagline || defaultTagline,
+      avatarUrl: currentProfile.avatarUrl || defaultAvatar,
+      bannerUrl: currentProfile.bannerUrl || defaultBanner,
       publicSlug: slug || 'portal-sekolah',
       registeredEmail: email,
       socials: Array.isArray(currentProfile.socials) ? currentProfile.socials : [],
@@ -897,21 +1262,13 @@ function registerUser_(ss, payload) {
     });
   }
 
+  var createdUser = findUserByEmail_(ss, email);
   return {
     ok: true,
     message: 'Pendaftaran Akun Google tersimpan di Google Sheets.',
     spreadsheetUrl: ss.getUrl(),
-    user: {
-      id: userId,
-      googleEmail: email,
-      fullName: fullName,
-      role: role,
-      institution: institution,
-      location: location,
-      verified: true,
-      registeredAt: now,
-    },
-    data: readFullState_(ss),
+    user: userToSafeClientUser_(createdUser),
+    data: readFullState_(ss, email),
   };
 }
 
@@ -922,49 +1279,193 @@ function loginUser_(ss, payload) {
     return { ok: false, error: 'Email Akun Google dan password wajib diisi.' };
   }
 
-  var sheet = ss.getSheetByName(SHEET_USERS);
-  var lastRow = sheet.getLastRow();
-  if (lastRow < 2) {
-    return { ok: false, error: 'Belum ada akun terdaftar di Google Sheets. Silakan daftar terlebih dahulu.' };
+  var found = findUserByEmail_(ss, email);
+  if (!found) {
+    var totalUsers = countUsers_(ss);
+    return {
+      ok: false,
+      error: totalUsers === 0
+        ? 'Belum ada akun terdaftar di Google Sheets. Silakan daftar terlebih dahulu.'
+        : 'Akun Google belum terdaftar. Silakan daftar di tab Daftar Akun.',
+    };
+  }
+  if (found.status !== 'active') {
+    return { ok: false, error: 'Akun ini sedang dinonaktifkan.' };
+  }
+  if (found.passwordHash !== passwordHash) {
+    return { ok: false, error: 'Password salah untuk Akun Google ' + email + '.' };
   }
 
-  var rows = sheet.getRange(2, 1, lastRow - 1, 11).getValues();
-  for (var i = 0; i < rows.length; i++) {
-    var row = rows[i];
-    if (String(row[1] || '').trim().toLowerCase() === email) {
-      if (String(row[10] || 'active') !== 'active') {
-        return { ok: false, error: 'Akun ini sedang dinonaktifkan.' };
+  var sheet = ss.getSheetByName(SHEET_USERS);
+  var now = new Date().toISOString();
+  sheet.getRange(found.rowIndex, 10).setValue(now);
+
+  return {
+    ok: true,
+    message: 'Login berhasil.',
+    spreadsheetUrl: ss.getUrl(),
+    user: userToSafeClientUser_(found),
+    data: readFullState_(ss, email),
+  };
+}
+
+function updateUserProfile_(ss, profilePayload, userEmail) {
+  var prof = profilePayload || {};
+  var email = String(userEmail || prof.registeredEmail || '').trim().toLowerCase();
+  if (!email) {
+    upsertConfigKey_(ss, 'profile', prof);
+    return prof;
+  }
+
+  var existingUser = findUserByEmail_(ss, email);
+  if (!existingUser) {
+    if (isPrimaryUser_(ss, email) || countUsers_(ss) === 0) {
+      upsertConfigKey_(ss, 'profile', prof);
+    }
+    return prof;
+  }
+
+  var sheet = ss.getSheetByName(SHEET_USERS);
+  var nextName = String(prof.name || existingUser.fullName || '').trim();
+  var nextRole = String(prof.role || existingUser.role || '').trim();
+  var nextInst = String(prof.institution || existingUser.institution || '').trim();
+  var nextLoc = String(prof.location || existingUser.location || '').trim();
+  var nextTagline = prof.tagline !== undefined ? String(prof.tagline) : existingUser.tagline;
+  var nextSlug = prof.publicSlug
+    ? generateUniqueSlug_(ss, prof.publicSlug, email)
+    : (existingUser.publicSlug || generateUniqueSlug_(ss, nextInst, email));
+  var nextAvatar = existingUser.avatarUrl || '/images/avatar-operator.jpg';
+  var nextBanner = existingUser.bannerUrl || '/images/school-banner.jpg';
+  // Pertahankan URL gambar Drive/valid yang sedang aktif atau terunggah
+  if (prof.avatarUrl) nextAvatar = String(prof.avatarUrl);
+  if (prof.bannerUrl) nextBanner = String(prof.bannerUrl);
+  var nextSocialsJson = JSON.stringify(Array.isArray(prof.socials) ? prof.socials : existingUser.socials || []);
+
+  sheet.getRange(existingUser.rowIndex, 3, 1, 4).setValues([[nextName, nextRole, nextInst, nextLoc]]);
+  sheet.getRange(existingUser.rowIndex, 12, 1, 7).setValues([[
+    nextTagline,
+    nextSlug,
+    nextAvatar,
+    nextBanner,
+    existingUser.driveFolderId || '',
+    existingUser.driveFolderName || buildUserFolderName_(nextName, email),
+    nextSocialsJson,
+  ]]);
+
+  var updatedUser = findUserByEmail_(ss, email);
+  var syncedProfile = userToProfile_(updatedUser, null);
+  if (isPrimaryUser_(ss, email)) {
+    upsertConfigKey_(ss, 'profile', syncedProfile);
+  }
+  return syncedProfile;
+}
+
+function uploadProfileMedia_(ss, payload) {
+  var email = String(payload.userEmail || '').trim().toLowerCase();
+  var mediaType = payload.mediaType === 'banner' ? 'banner' : 'avatar';
+  var base64Data = String(payload.base64Data || '');
+  var mimeType = String(payload.mimeType || 'image/jpeg').toLowerCase();
+  var rawName = String(payload.fileName || (mediaType + '.jpg'));
+
+  if (!email) {
+    return { ok: false, error: 'Sesi pengguna wajib ada untuk mengunggah gambar profil.' };
+  }
+  if (!base64Data) {
+    return { ok: false, error: 'Data gambar tidak boleh kosong.' };
+  }
+  var allowedMimes = { 'image/jpeg': true, 'image/jpg': true, 'image/png': true, 'image/webp': true, 'image/gif': true };
+  if (!allowedMimes[mimeType]) {
+    return { ok: false, error: 'Format file gambar tidak didukung.' };
+  }
+
+  var user = findUserByEmail_(ss, email);
+  if (!user) {
+    return { ok: false, error: 'Akun Google tidak ditemukan di database Users.' };
+  }
+
+  if (typeof DriveApp === 'undefined' || typeof Utilities === 'undefined') {
+    return { ok: false, error: 'DriveApp belum tersedia pada runtime Apps Script.' };
+  }
+
+  var folderInfo = ensureUserDriveFolder_(user.fullName, email, user.driveFolderId);
+  var ext = mimeType === 'image/png' ? 'png' : mimeType === 'image/webp' ? 'webp' : mimeType === 'image/gif' ? 'gif' : 'jpg';
+  var cleanBase = rawName.replace(/\.[^.]+$/, '').replace(/[^a-zA-Z0-9-_]+/g, '-').slice(0, 32) || mediaType;
+  var safeFileName = mediaType + '_' + cleanBase + '_' + Date.now() + '.' + ext;
+
+  var bytes = Utilities.base64Decode(base64Data);
+  var blob = Utilities.newBlob(bytes, mimeType === 'image/jpg' ? 'image/jpeg' : mimeType, safeFileName);
+  var driveFile = folderInfo.folder.createFile(blob);
+  driveFile.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
+
+  var fileId = driveFile.getId();
+  var driveFileUrl = 'https://drive.google.com/file/d/' + fileId + '/view';
+  var displayImageUrl = 'https://lh3.googleusercontent.com/d/' + fileId + '=w1600';
+  var now = new Date().toISOString();
+
+  // Catat & arsipkan riwayat media sebelumnya untuk tipe media & user yang sama di sheet UserMedia
+  var mediaSheet = ss.getSheetByName(SHEET_MEDIA);
+  var mediaLastRow = mediaSheet.getLastRow();
+  if (mediaLastRow >= 2) {
+    var existingMedia = mediaSheet.getRange(2, 3, mediaLastRow - 1, 12).getValues();
+    for (var i = 0; i < existingMedia.length; i++) {
+      var mEmail = String(existingMedia[i][0] || '').trim().toLowerCase();
+      var mType = String(existingMedia[i][2] || '').trim();
+      var mStatus = String(existingMedia[i][11] || '').trim();
+      if (mEmail === email && mType === mediaType && mStatus === 'active') {
+        mediaSheet.getRange(i + 2, 14).setValue('archived');
       }
-      if (String(row[6] || '') !== passwordHash) {
-        return { ok: false, error: 'Password salah untuk Akun Google ' + email + '.' };
-      }
-      var now = new Date().toISOString();
-      sheet.getRange(i + 2, 10).setValue(now);
-      return {
-        ok: true,
-        message: 'Login berhasil.',
-        spreadsheetUrl: ss.getUrl(),
-        user: {
-          id: String(row[0]),
-          googleEmail: email,
-          fullName: String(row[2] || ''),
-          role: String(row[3] || ''),
-          institution: String(row[4] || ''),
-          location: String(row[5] || ''),
-          verified: row[7] === true || String(row[7]).toLowerCase() === 'true',
-          registeredAt: String(row[8] || ''),
-        },
-        data: readFullState_(ss),
-      };
     }
   }
 
-  return { ok: false, error: 'Akun Google belum terdaftar. Silakan daftar di tab Daftar Akun.' };
+  mediaSheet.appendRow([
+    'med-' + Date.now(),
+    user.id,
+    email,
+    user.fullName,
+    mediaType,
+    folderInfo.folderId,
+    folderInfo.folderName,
+    fileId,
+    safeFileName,
+    driveFileUrl,
+    displayImageUrl,
+    mimeType,
+    bytes.length,
+    'active',
+    now,
+  ]);
+
+  // Simpan link gambar & folder Drive pengguna langsung di row sheet Users
+  var usersSheet = ss.getSheetByName(SHEET_USERS);
+  var urlCol = mediaType === 'banner' ? 15 : 14;
+  usersSheet.getRange(user.rowIndex, urlCol).setValue(displayImageUrl);
+  usersSheet.getRange(user.rowIndex, 16, 1, 2).setValues([[folderInfo.folderId, folderInfo.folderName]]);
+
+  var refreshedUser = findUserByEmail_(ss, email);
+  var refreshedProfile = userToProfile_(refreshedUser, isPrimaryUser_(ss, email) ? readConfigMap_(ss).profile : null);
+  if (isPrimaryUser_(ss, email)) {
+    upsertConfigKey_(ss, 'profile', refreshedProfile);
+  }
+
+  return {
+    ok: true,
+    mediaType: mediaType,
+    fileId: fileId,
+    driveFileUrl: driveFileUrl,
+    displayImageUrl: displayImageUrl,
+    folderName: folderInfo.folderName,
+    spreadsheetUrl: ss.getUrl(),
+    user: userToSafeClientUser_(refreshedUser),
+    profile: refreshedProfile,
+  };
 }
 
-function writeFullState_(ss, state) {
+function writeFullState_(ss, state, userEmail) {
   if (!state) return;
-  if (state.profile) upsertConfigKey_(ss, 'profile', state.profile);
+  var cleanEmail = String(userEmail || (state.profile && state.profile.registeredEmail) || '').trim().toLowerCase();
+  if (state.profile) {
+    updateUserProfile_(ss, state.profile, cleanEmail);
+  }
   if (state.appearance) upsertConfigKey_(ss, 'appearance', state.appearance);
   if (state.notifications) upsertConfigKey_(ss, 'notifications', state.notifications);
   if (state.analytics) {
@@ -978,5 +1479,7 @@ function writeFullState_(ss, state) {
     writeLogsSheet_(ss, state.analytics.recentLogs || []);
   }
   if (Array.isArray(state.categories)) writeCategoriesSheet_(ss, state.categories);
-  if (Array.isArray(state.links)) writeLinksSheet_(ss, state.links);
+  if (Array.isArray(state.links)) {
+    writeLinksSheetScoped_(ss, state.links, cleanEmail);
+  }
 }
