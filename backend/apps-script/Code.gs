@@ -725,45 +725,34 @@ function buildUserFolderName_(fullName, email) {
   return (safeName || 'Pengguna') + ' - ' + safeEmail;
 }
 
-function ensureUserDriveFolder_(fullName, email, existingFolderId) {
+function findOrCreateSubfolder_(parentFolder, folderName) {
+  var iter = parentFolder.getFoldersByName(folderName);
+  while (iter.hasNext()) {
+    var candidate = iter.next();
+    if (!candidate.isTrashed()) {
+      return candidate;
+    }
+  }
+  return parentFolder.createFolder(folderName);
+}
+
+function ensureUserMediaFolder_(fullName, email, mediaType) {
   if (typeof DriveApp === 'undefined') {
     return null;
   }
 
   var rootFolder = DriveApp.getFolderById(MEDIA_ROOT_FOLDER_ID);
-  if (existingFolderId) {
-    try {
-      var existing = DriveApp.getFolderById(existingFolderId);
-      if (existing && !existing.isTrashed()) {
-        return {
-          folder: existing,
-          folderId: existing.getId(),
-          folderName: existing.getName(),
-        };
-      }
-    } catch (e) {
-      // Lanjut buat folder baru jika folder lama sudah dihapus
-    }
-  }
+  var categoryFolderName = mediaType === 'banner' ? 'Banner' : 'Avatar';
+  var categoryFolder = findOrCreateSubfolder_(rootFolder, categoryFolderName);
 
-  var targetName = buildUserFolderName_(fullName, email);
-  var iter = rootFolder.getFoldersByName(targetName);
-  while (iter.hasNext()) {
-    var candidate = iter.next();
-    if (!candidate.isTrashed()) {
-      return {
-        folder: candidate,
-        folderId: candidate.getId(),
-        folderName: candidate.getName(),
-      };
-    }
-  }
+  var userFolderName = buildUserFolderName_(fullName, email);
+  var userFolder = findOrCreateSubfolder_(categoryFolder, userFolderName);
 
-  var created = rootFolder.createFolder(targetName);
   return {
-    folder: created,
-    folderId: created.getId(),
-    folderName: created.getName(),
+    folder: userFolder,
+    folderId: userFolder.getId(),
+    folderName: categoryFolderName + '/' + userFolder.getName(),
+    userFolderName: userFolder.getName(),
   };
 }
 
@@ -1183,12 +1172,13 @@ function registerUser_(ss, payload) {
 
   var folderInfo = null;
   try {
-    folderInfo = ensureUserDriveFolder_(fullName, email, '');
+    folderInfo = ensureUserMediaFolder_(fullName, email, 'avatar');
+    ensureUserMediaFolder_(fullName, email, 'banner');
   } catch (driveErr) {
     folderInfo = null;
   }
 
-  var folderName = (folderInfo && folderInfo.folderName) || buildUserFolderName_(fullName, email);
+  var folderName = buildUserFolderName_(fullName, email);
   var folderId = (folderInfo && folderInfo.folderId) || '';
   var slug = generateUniqueSlug_(ss, institution + '-' + fullName, email);
   var defaultAvatar = '/images/avatar-operator.jpg';
@@ -1387,7 +1377,7 @@ function uploadProfileMedia_(ss, payload) {
     return { ok: false, error: 'DriveApp belum tersedia pada runtime Apps Script.' };
   }
 
-  var folderInfo = ensureUserDriveFolder_(user.fullName, email, user.driveFolderId);
+  var folderInfo = ensureUserMediaFolder_(user.fullName, email, mediaType);
   var ext = mimeType === 'image/png' ? 'png' : mimeType === 'image/webp' ? 'webp' : mimeType === 'image/gif' ? 'gif' : 'jpg';
   var cleanBase = rawName.replace(/\.[^.]+$/, '').replace(/[^a-zA-Z0-9-_]+/g, '-').slice(0, 32) || mediaType;
   var safeFileName = mediaType + '_' + cleanBase + '_' + Date.now() + '.' + ext;
@@ -1439,7 +1429,7 @@ function uploadProfileMedia_(ss, payload) {
   var usersSheet = ss.getSheetByName(SHEET_USERS);
   var urlCol = mediaType === 'banner' ? 15 : 14;
   usersSheet.getRange(user.rowIndex, urlCol).setValue(displayImageUrl);
-  usersSheet.getRange(user.rowIndex, 16, 1, 2).setValues([[folderInfo.folderId, folderInfo.folderName]]);
+  usersSheet.getRange(user.rowIndex, 16, 1, 2).setValues([[folderInfo.folderId, folderInfo.userFolderName]]);
 
   var refreshedUser = findUserByEmail_(ss, email);
   var refreshedProfile = userToProfile_(refreshedUser, isPrimaryUser_(ss, email) ? readConfigMap_(ss).profile : null);

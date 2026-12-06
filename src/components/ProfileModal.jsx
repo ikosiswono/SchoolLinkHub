@@ -26,13 +26,15 @@ export default function ProfileModal({
   const [uploadNotice, setUploadNotice] = useState(null); // { ok, message }
   const avatarInputRef = useRef(null);
   const bannerInputRef = useRef(null);
+  const wasOpenRef = useRef(false);
 
   useEffect(() => {
-    if (isOpen) {
+    if (isOpen && !wasOpenRef.current) {
       setForm(structuredClone(profile));
       setUploadingType(null);
       setUploadNotice(null);
     }
+    wasOpenRef.current = isOpen;
   }, [isOpen, profile]);
 
   if (!isOpen) return null;
