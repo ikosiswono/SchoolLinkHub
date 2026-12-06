@@ -1,5 +1,5 @@
 import React, { memo, useMemo, useState } from 'react';
-import { BarChart3, ArrowUp, ArrowRight } from 'lucide-react';
+import { BarChart3, ArrowUp, ArrowRight, Activity } from 'lucide-react';
 import { formatCompactNumber } from '../utils/driveParser';
 
 /**
@@ -26,15 +26,40 @@ function buildSmoothPath(points) {
   return d;
 }
 
-const AnalyticsWidget = memo(function AnalyticsWidget({ analytics, onViewDetail }) {
+const AnalyticsWidget = memo(function AnalyticsWidget({
+  analytics,
+  totalClicks: explicitTotalClicks,
+  onViewDetail,
+}) {
   const series = analytics?.weeklySeries || [];
-  const defaultPeakIdx = useMemo(() => {
-    const kamIdx = series.findIndex((s) => s.day === 'Kam');
-    return kamIdx >= 0 ? kamIdx : Math.floor(series.length / 2);
-  }, [series]);
+  const todayIdx = (new Date().getDay() + 6) % 7;
+
+  const defaultActiveIdx = useMemo(() => {
+    let bestIdx = todayIdx < series.length ? todayIdx : 0;
+    let bestVal = -1;
+    series.forEach((s, i) => {
+      const val = Number(s.clicks) || 0;
+      if (val > bestVal) {
+        bestVal = val;
+        bestIdx = i;
+      }
+    });
+    return bestVal > 0 ? bestIdx : todayIdx < series.length ? todayIdx : 0;
+  }, [series, todayIdx]);
 
   const [hoveredIdx, setHoveredIdx] = useState(null);
-  const activeIdx = hoveredIdx !== null ? hoveredIdx : defaultPeakIdx;
+  const activeIdx = hoveredIdx !== null ? hoveredIdx : defaultActiveIdx;
+
+  const totalClicks =
+    explicitTotalClicks !== undefined
+      ? Number(explicitTotalClicks) || 0
+      : Number(analytics?.baseTotalClicks) || 0;
+  const visitors = Number(analytics?.visitors) || 0;
+  const uniqueClicks = Number(analytics?.uniqueClicks) || 0;
+
+  const todayClicks = Number(series[todayIdx]?.clicks) || 0;
+  const todayVisitors = Number(series[todayIdx]?.visitors) || 0;
+  const uniqueRatio = totalClicks > 0 ? Math.min(100, Math.round((uniqueClicks / totalClicks) * 100)) : 0;
 
   const chart = useMemo(() => {
     const width = 320;
@@ -44,19 +69,23 @@ const AnalyticsWidget = memo(function AnalyticsWidget({ analytics, onViewDetail 
     const padBottom = 10;
     const innerH = height - padTop - padBottom;
 
-    const values = series.map((s) => s.clicks);
-    const minVal = Math.min(...values, 1500) * 0.72;
-    const maxVal = Math.max(...values, 4500) * 1.08;
+    const values = series.map((s) => Number(s.clicks) || 0);
+    const maxData = Math.max(...values, 0);
+    const minVal = 0;
+    const maxVal = maxData > 0 ? Math.max(maxData * 1.2, 4) : 1;
     const span = Math.max(1, maxVal - minVal);
 
     const pts = series.map((item, idx) => {
+      const val = Number(item.clicks) || 0;
       const x =
         series.length > 1
           ? padX + (idx / (series.length - 1)) * (width - padX * 2)
           : width / 2;
-      const norm = (item.clicks - minVal) / span;
-      const y = padTop + (1 - norm) * innerH;
-      return { ...item, x, y };
+      const y =
+        maxData === 0
+          ? height - padBottom
+          : padTop + (1 - (val - minVal) / span) * innerH;
+      return { ...item, clicks: val, x, y };
     });
 
     const linePath = buildSmoothPath(pts);
@@ -65,7 +94,7 @@ const AnalyticsWidget = memo(function AnalyticsWidget({ analytics, onViewDetail 
         ? `${linePath} L ${pts[pts.length - 1].x} ${height} L ${pts[0].x} ${height} Z`
         : '';
 
-    return { width, height, pts, linePath, areaPath };
+    return { width, height, pts, linePath, areaPath, hasData: maxData > 0 };
   }, [series]);
 
   const activePoint = chart.pts[activeIdx] || chart.pts[0];
@@ -90,44 +119,60 @@ const AnalyticsWidget = memo(function AnalyticsWidget({ analytics, onViewDetail 
         </button>
       </div>
 
-      {/* 3 KPI Metrics */}
+      {/* 3 Real-Time KPI Metrics */}
       <div className="grid grid-cols-3 gap-2 mb-3">
         <div>
           <div className="text-xl sm:text-2xl font-extrabold text-slate-900 dark:text-white tracking-tight">
-            {formatCompactNumber(analytics.baseTotalClicks)}
+            {formatCompactNumber(totalClicks)}
           </div>
           <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
             Total Klik
           </div>
-          <div className="inline-flex items-center gap-0.5 text-[11px] font-bold text-emerald-600 dark:text-emerald-400 mt-0.5">
-            <ArrowUp className="w-3 h-3" />
-            <span>{analytics.trends?.clicks ?? 12.5}%</span>
+          <div
+            className={`inline-flex items-center gap-0.5 text-[11px] font-bold mt-0.5 ${
+              todayClicks > 0
+                ? 'text-emerald-600 dark:text-emerald-400'
+                : 'text-slate-400 dark:text-slate-500'
+            }`}
+          >
+            {todayClicks > 0 ? <ArrowUp className="w-3 h-3" /> : <Activity className="w-3 h-3" />}
+            <span>{todayClicks > 0 ? `+${todayClicks} hari ini` : '0 hari ini'}</span>
           </div>
         </div>
 
         <div>
           <div className="text-xl sm:text-2xl font-extrabold text-slate-900 dark:text-white tracking-tight">
-            {formatCompactNumber(analytics.visitors)}
+            {formatCompactNumber(visitors)}
           </div>
           <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
             Pengunjung
           </div>
-          <div className="inline-flex items-center gap-0.5 text-[11px] font-bold text-emerald-600 dark:text-emerald-400 mt-0.5">
-            <ArrowUp className="w-3 h-3" />
-            <span>{analytics.trends?.visitors ?? 18.1}%</span>
+          <div
+            className={`inline-flex items-center gap-0.5 text-[11px] font-bold mt-0.5 ${
+              todayVisitors > 0
+                ? 'text-emerald-600 dark:text-emerald-400'
+                : 'text-slate-400 dark:text-slate-500'
+            }`}
+          >
+            <span>{todayVisitors > 0 ? `+${todayVisitors} sesi` : '0 sesi'}</span>
           </div>
         </div>
 
         <div>
           <div className="text-xl sm:text-2xl font-extrabold text-slate-900 dark:text-white tracking-tight">
-            {formatCompactNumber(analytics.uniqueClicks)}
+            {formatCompactNumber(uniqueClicks)}
           </div>
           <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
             Klik Unik
           </div>
-          <div className="inline-flex items-center gap-0.5 text-[11px] font-bold text-emerald-600 dark:text-emerald-400 mt-0.5">
-            <ArrowUp className="w-3 h-3" />
-            <span>{analytics.trends?.unique ?? 14.7}%</span>
+          <div
+            className={`inline-flex items-center gap-0.5 text-[11px] font-bold mt-0.5 ${
+              uniqueClicks > 0
+                ? 'text-emerald-600 dark:text-emerald-400'
+                : 'text-slate-400 dark:text-slate-500'
+            }`}
+          >
+            <span>{`${uniqueRatio}% rasio`}</span>
           </div>
         </div>
       </div>
@@ -159,15 +204,18 @@ const AnalyticsWidget = memo(function AnalyticsWidget({ analytics, onViewDetail 
           />
 
           {/* Area Fill */}
-          {chart.areaPath && <path d={chart.areaPath} fill="url(#analyticsAreaGrad)" />}
+          {chart.hasData && chart.areaPath && (
+            <path d={chart.areaPath} fill="url(#analyticsAreaGrad)" />
+          )}
 
           {/* Smooth Line */}
           {chart.linePath && (
             <path
               d={chart.linePath}
               fill="none"
-              stroke="#1668FF"
-              strokeWidth="2.8"
+              stroke={chart.hasData ? '#1668FF' : '#94a3b8'}
+              strokeOpacity={chart.hasData ? 1 : 0.45}
+              strokeWidth="2.6"
               strokeLinecap="round"
             />
           )}
@@ -215,13 +263,13 @@ const AnalyticsWidget = memo(function AnalyticsWidget({ analytics, onViewDetail 
               transform={`translate(${Math.min(
                 Math.max(activePoint.x, 48),
                 chart.width - 48
-              )}, ${Math.max(activePoint.y - 16, 18)})`}
+              )}, ${Math.max(activePoint.y - 18, 18)})`}
               className="pointer-events-none transition-transform duration-150"
             >
               <rect
-                x="-46"
+                x="-44"
                 y="-15"
-                width="92"
+                width="88"
                 height="24"
                 rx="12"
                 fill="#071636"
@@ -235,7 +283,7 @@ const AnalyticsWidget = memo(function AnalyticsWidget({ analytics, onViewDetail 
                 fontSize="10.5"
                 fontWeight="700"
               >
-                {`▲ ${activePoint.growth}% · ${formatCompactNumber(activePoint.clicks)}`}
+                {`${activePoint.day}: ${formatCompactNumber(activePoint.clicks)} klik`}
               </text>
             </g>
           )}

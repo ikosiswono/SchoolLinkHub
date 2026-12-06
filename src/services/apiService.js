@@ -1,7 +1,47 @@
 import { DEFAULT_APP_STATE } from '../data/defaultData';
 
-const STORAGE_KEY = 'school_linkhub_portal_state_v1';
+const STORAGE_KEY = 'school_linkhub_portal_state_v2';
 const API_CONFIG_KEY = 'school_linkhub_api_config_v1';
+const SESSION_VISITED_KEY = 'school_linkhub_session_visited_v2';
+const UNIQUE_LINKS_KEY = 'school_linkhub_unique_links_v2';
+
+export function consumeVisitorOpenCheck(linkId) {
+  let isNewVisitor = false;
+  let isUniqueLinkClick = false;
+  try {
+    if (typeof sessionStorage !== 'undefined') {
+      if (!sessionStorage.getItem(SESSION_VISITED_KEY)) {
+        isNewVisitor = true;
+        sessionStorage.setItem(SESSION_VISITED_KEY, '1');
+      }
+    }
+    if (typeof localStorage !== 'undefined' && linkId) {
+      const raw = localStorage.getItem(UNIQUE_LINKS_KEY);
+      const opened = raw ? JSON.parse(raw) : [];
+      const arr = Array.isArray(opened) ? opened : [];
+      if (!arr.includes(linkId)) {
+        isUniqueLinkClick = true;
+        localStorage.setItem(UNIQUE_LINKS_KEY, JSON.stringify([...arr, linkId]));
+      }
+    }
+  } catch {
+    // Fallback safe defaults
+  }
+  return { isNewVisitor, isUniqueLinkClick };
+}
+
+export function resetVisitorTrackingKeys() {
+  try {
+    if (typeof sessionStorage !== 'undefined') {
+      sessionStorage.removeItem(SESSION_VISITED_KEY);
+    }
+    if (typeof localStorage !== 'undefined') {
+      localStorage.removeItem(UNIQUE_LINKS_KEY);
+    }
+  } catch {
+    // Ignore storage access errors
+  }
+}
 
 /**
  * Backend Connector Abstraction (`apiService.js`)
@@ -291,20 +331,28 @@ export const apiService = {
     const target = currentState.links.find((l) => l.id === linkId);
     if (!target) return currentState;
 
+    const { isNewVisitor, isUniqueLinkClick } = consumeVisitorOpenCheck(linkId);
     const nextLinks = currentState.links.map((l) =>
       l.id === linkId ? { ...l, clicks: (Number(l.clicks) || 0) + 1 } : l
     );
 
+    const totalClicks = nextLinks.reduce((sum, l) => sum + (Number(l.clicks) || 0), 0);
     const dayIndex = (new Date().getDay() + 6) % 7;
     const nextSeries = currentState.analytics.weeklySeries.map((entry, idx) =>
-      idx === dayIndex ? { ...entry, clicks: entry.clicks + 1 } : entry
+      idx === dayIndex
+        ? {
+            ...entry,
+            clicks: (Number(entry.clicks) || 0) + 1,
+            visitors: (Number(entry.visitors) || 0) + (isNewVisitor ? 1 : 0),
+          }
+        : entry
     );
 
     const nextLog = {
       id: `log-${Date.now()}`,
       linkTitle: target.title,
-      action: sourceLabel === 'Quick Copy' ? 'Link Disalin' : 'Dibuka',
-      time: 'Baru saja',
+      action: 'Dibuka',
+      time: new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }),
       source: sourceLabel,
     };
 
@@ -313,7 +361,10 @@ export const apiService = {
       links: nextLinks,
       analytics: {
         ...currentState.analytics,
-        baseTotalClicks: (currentState.analytics.baseTotalClicks || 0) + 1,
+        baseTotalClicks: totalClicks,
+        visitors: (Number(currentState.analytics.visitors) || 0) + (isNewVisitor ? 1 : 0),
+        uniqueClicks:
+          (Number(currentState.analytics.uniqueClicks) || 0) + (isUniqueLinkClick ? 1 : 0),
         weeklySeries: nextSeries,
         recentLogs: [nextLog, ...(currentState.analytics.recentLogs || [])].slice(0, 12),
       },
@@ -321,7 +372,12 @@ export const apiService = {
     saveLocalState(nextState);
 
     if (this.isRemoteActive()) {
-      remoteRequest('trackClick', { id: linkId, source: sourceLabel }).catch(() => {});
+      remoteRequest('trackClick', {
+        id: linkId,
+        source: sourceLabel,
+        isNewVisitor,
+        isUniqueLinkClick,
+      }).catch(() => {});
     }
     return nextState;
   },

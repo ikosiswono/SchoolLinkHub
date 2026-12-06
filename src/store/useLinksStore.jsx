@@ -6,12 +6,18 @@ import React, {
   useMemo,
   useState,
 } from 'react';
-import { DEFAULT_APP_STATE, EMPTY_PRODUCTION_STATE } from '../data/defaultData';
+import {
+  createZeroAnalytics,
+  DEFAULT_APP_STATE,
+  EMPTY_PRODUCTION_STATE,
+} from '../data/defaultData';
 import {
   apiService,
+  consumeVisitorOpenCheck,
   getApiConfig,
   loadLocalState,
   parseImportedBackup,
+  resetVisitorTrackingKeys,
   saveLocalState,
 } from '../services/apiService';
 import { normalizeUrl, parseDriveUrl } from '../utils/driveParser';
@@ -252,21 +258,41 @@ export function LinksStoreProvider({ children }) {
   );
 
   const recordLinkAction = useCallback(async (linkId, sourceLabel = 'Portal') => {
+    if (sourceLabel === 'Quick Copy') {
+      return;
+    }
+
+    const { isNewVisitor, isUniqueLinkClick } = consumeVisitorOpenCheck(linkId);
+    const nowTime = new Date().toLocaleTimeString('id-ID', {
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+
     setAppState((prev) => {
       const target = prev.links.find((l) => l.id === linkId);
       if (!target) return prev;
       const nextLinks = prev.links.map((l) =>
         l.id === linkId ? { ...l, clicks: (Number(l.clicks) || 0) + 1 } : l
       );
+      const totalClicks = nextLinks.reduce(
+        (sum, l) => sum + (Number(l.clicks) || 0),
+        0
+      );
       const dayIndex = (new Date().getDay() + 6) % 7;
       const nextSeries = prev.analytics.weeklySeries.map((entry, idx) =>
-        idx === dayIndex ? { ...entry, clicks: entry.clicks + 1 } : entry
+        idx === dayIndex
+          ? {
+              ...entry,
+              clicks: (Number(entry.clicks) || 0) + 1,
+              visitors: (Number(entry.visitors) || 0) + (isNewVisitor ? 1 : 0),
+            }
+          : entry
       );
       const nextLog = {
         id: `log-${Date.now()}`,
         linkTitle: target.title,
-        action: sourceLabel === 'Quick Copy' ? 'Link Disalin' : 'Dibuka',
-        time: 'Baru saja',
+        action: 'Dibuka',
+        time: nowTime,
         source: sourceLabel,
       };
       return {
@@ -274,13 +300,21 @@ export function LinksStoreProvider({ children }) {
         links: nextLinks,
         analytics: {
           ...prev.analytics,
-          baseTotalClicks: (prev.analytics.baseTotalClicks || 0) + 1,
+          baseTotalClicks: totalClicks,
+          visitors: (Number(prev.analytics.visitors) || 0) + (isNewVisitor ? 1 : 0),
+          uniqueClicks:
+            (Number(prev.analytics.uniqueClicks) || 0) + (isUniqueLinkClick ? 1 : 0),
           weeklySeries: nextSeries,
           recentLogs: [nextLog, ...(prev.analytics.recentLogs || [])].slice(0, 12),
         },
       };
     });
-    apiService.syncAction('trackClick', { id: linkId, source: sourceLabel });
+    apiService.syncAction('trackClick', {
+      id: linkId,
+      source: sourceLabel,
+      isNewVisitor,
+      isUniqueLinkClick,
+    });
   }, []);
 
   const copyLinkUrl = useCallback(
@@ -288,12 +322,11 @@ export function LinksStoreProvider({ children }) {
       try {
         await navigator.clipboard.writeText(link.url);
         addToast(`Link "${link.title}" disalin!`);
-        recordLinkAction(link.id, 'Quick Copy');
       } catch {
         addToast('Gagal menyalin ke clipboard', 'error');
       }
     },
-    [addToast, recordLinkAction]
+    [addToast]
   );
 
   // Category CRUD
@@ -370,22 +403,39 @@ export function LinksStoreProvider({ children }) {
     [addToast]
   );
 
+  const resetAnalyticsOnly = useCallback(() => {
+    resetVisitorTrackingKeys();
+    const zeroAnalytics = createZeroAnalytics();
+    const zeroLinks = appState.links.map((l) => ({ ...l, clicks: 0 }));
+    const nextState = {
+      ...appState,
+      links: zeroLinks,
+      analytics: zeroAnalytics,
+      notifications: [],
+    };
+    setAppState(nextState);
+    apiService.pushFullState(nextState, 'resetData').catch(() => {});
+    addToast('Statistik analytics direset ke 0', 'info');
+  }, [appState, addToast]);
+
   const resetToDefaultState = useCallback(() => {
+    resetVisitorTrackingKeys();
     const fresh = structuredClone(DEFAULT_APP_STATE);
     setAppState(fresh);
     setActiveCategory('Semua');
     setSearchQuery('');
     apiService.pushFullState(fresh, 'resetData').catch(() => {});
-    addToast('Data portal dikembalikan ke data demo awal', 'info');
+    addToast('Data portal dikembalikan ke tautan sekolah awal (statistik 0)', 'info');
   }, [addToast]);
 
   const clearDemoData = useCallback(() => {
+    resetVisitorTrackingKeys();
     const clean = structuredClone(EMPTY_PRODUCTION_STATE);
     setAppState(clean);
     setActiveCategory('Semua');
     setSearchQuery('');
     apiService.pushFullState(clean, 'resetData').catch(() => {});
-    addToast('Data demo dibersihkan — portal siap diisi data sekolah asli', 'info');
+    addToast('Semua tautan & statistik demo dibersihkan ke 0', 'info');
   }, [addToast]);
 
   const pushAllToBackend = useCallback(async () => {
@@ -459,6 +509,7 @@ export function LinksStoreProvider({ children }) {
       deleteCategory,
       markNotificationsRead,
       importStateJson,
+      resetAnalyticsOnly,
       resetToDefaultState,
       clearDemoData,
       pushAllToBackend,
@@ -489,6 +540,7 @@ export function LinksStoreProvider({ children }) {
       deleteCategory,
       markNotificationsRead,
       importStateJson,
+      resetAnalyticsOnly,
       resetToDefaultState,
       clearDemoData,
       pushAllToBackend,

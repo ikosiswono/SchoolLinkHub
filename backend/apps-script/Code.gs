@@ -127,7 +127,13 @@ function doPost(e) {
     }
 
     if (action === 'trackClick') {
-      trackClickRow_(ss, payload.id, payload.source || 'Portal');
+      trackClickRow_(
+        ss,
+        payload.id,
+        payload.source || 'Portal',
+        Boolean(payload.isNewVisitor),
+        Boolean(payload.isUniqueLinkClick)
+      );
       return jsonResponse_({ ok: true, syncedAt: new Date().toISOString() });
     }
 
@@ -456,20 +462,22 @@ function writeLogsSheet_(ss, logs) {
   sheet.getRange(2, 1, rows.length, 6).setValues(rows);
 }
 
-function trackClickRow_(ss, linkId, sourceLabel) {
+function trackClickRow_(ss, linkId, sourceLabel, isNewVisitor, isUniqueLinkClick) {
   var sheet = ss.getSheetByName(SHEET_LINKS);
   var lastRow = sheet.getLastRow();
   var title = 'Tautan Sekolah';
+  var totalLinkClicks = 0;
 
   if (lastRow >= 2) {
     var data = sheet.getRange(2, 2, lastRow - 1, 13).getValues();
     for (var i = 0; i < data.length; i++) {
+      var rowClicks = Number(data[i][12]) || 0;
       if (String(data[i][0]) === String(linkId)) {
         title = String(data[i][1] || title);
-        var currentClicks = Number(data[i][12]) || 0;
-        sheet.getRange(i + 2, 14).setValue(currentClicks + 1);
-        break;
+        rowClicks = rowClicks + 1;
+        sheet.getRange(i + 2, 14).setValue(rowClicks);
       }
+      totalLinkClicks += rowClicks;
     }
   }
 
@@ -489,13 +497,23 @@ function trackClickRow_(ss, linkId, sourceLabel) {
       { day: 'Min', clicks: 0, visitors: 0, growth: 0 },
     ],
   };
-  meta.baseTotalClicks = (Number(meta.baseTotalClicks) || 0) + 1;
+  meta.baseTotalClicks = totalLinkClicks || (Number(meta.baseTotalClicks) || 0) + 1;
+  if (isNewVisitor) {
+    meta.visitors = (Number(meta.visitors) || 0) + 1;
+  }
+  if (isUniqueLinkClick) {
+    meta.uniqueClicks = (Number(meta.uniqueClicks) || 0) + 1;
+  }
   var dayIdx = (new Date().getDay() + 6) % 7;
   if (Array.isArray(meta.weeklySeries) && meta.weeklySeries[dayIdx]) {
     meta.weeklySeries[dayIdx].clicks = (Number(meta.weeklySeries[dayIdx].clicks) || 0) + 1;
+    if (isNewVisitor) {
+      meta.weeklySeries[dayIdx].visitors = (Number(meta.weeklySeries[dayIdx].visitors) || 0) + 1;
+    }
   }
   upsertConfigKey_(ss, 'analytics_meta', meta);
 
+  var nowLabel = Utilities.formatDate(new Date(), 'Asia/Jakarta', 'HH:mm');
   var logsSheet = ss.getSheetByName(SHEET_LOGS);
   logsSheet.insertRowBefore(2);
   logsSheet
@@ -504,9 +522,9 @@ function trackClickRow_(ss, linkId, sourceLabel) {
       [
         'log-' + Date.now(),
         title,
-        sourceLabel === 'Quick Copy' ? 'Link Disalin' : 'Dibuka',
-        'Baru saja',
-        sourceLabel,
+        'Dibuka',
+        nowLabel,
+        sourceLabel || 'Portal',
         new Date().toISOString(),
       ],
     ]);

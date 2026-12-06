@@ -14,6 +14,7 @@ import {
   CloudUpload,
   CloudDownload,
   FileCode2,
+  BarChart3,
 } from 'lucide-react';
 import appsScriptCode from '../../../backend/apps-script/Code.gs?raw';
 import { useLinksStore } from '../../store/useLinksStore';
@@ -24,7 +25,11 @@ import {
   saveApiConfig,
 } from '../../services/apiService';
 
-export default function SettingsView({ onRequestResetData, onRequestClearDemo }) {
+export default function SettingsView({
+  onRequestResetAnalytics,
+  onRequestResetData,
+  onRequestClearDemo,
+}) {
   const {
     appState,
     importStateJson,
@@ -192,11 +197,20 @@ export default function SettingsView({ onRequestResetData, onRequestClearDemo })
               <div className="flex flex-wrap gap-3">
                 <button
                   type="button"
+                  onClick={onRequestResetAnalytics}
+                  className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full btn-3d-amber text-xs font-extrabold cursor-pointer"
+                >
+                  <BarChart3 className="w-3.5 h-3.5" />
+                  <span>Reset Statistik Analytics ke 0</span>
+                </button>
+
+                <button
+                  type="button"
                   onClick={onRequestResetData}
                   className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full btn-3d-glass text-xs font-bold text-slate-700 dark:text-slate-100 cursor-pointer"
                 >
                   <RotateCcw className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
-                  <span>Kembalikan Data Demo Awal</span>
+                  <span>Reset Tautan Standar (Statistik 0)</span>
                 </button>
 
                 <button
@@ -205,7 +219,7 @@ export default function SettingsView({ onRequestResetData, onRequestClearDemo })
                   className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full btn-3d-danger text-xs font-bold cursor-pointer"
                 >
                   <Trash2 className="w-3.5 h-3.5" />
-                  <span>Kosongkan Data Demo (Siap Pakai)</span>
+                  <span>Kosongkan Semua Link &amp; Statistik</span>
                 </button>
               </div>
             </div>

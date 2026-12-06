@@ -12,7 +12,8 @@ export default function AnalyticsView() {
   const sortedLinks = [...links].sort(
     (a, b) => (Number(b.clicks) || 0) - (Number(a.clicks) || 0)
   );
-  const maxClicks = Math.max(1, Number(sortedLinks[0]?.clicks) || 1);
+  const realTotalClicks = links.reduce((sum, l) => sum + (Number(l.clicks) || 0), 0);
+  const maxClicks = Number(sortedLinks[0]?.clicks) || 0;
 
   return (
     <div className="space-y-6 mt-2">
@@ -34,6 +35,7 @@ export default function AnalyticsView() {
         <div className="lg:col-span-5 space-y-5">
           <AnalyticsWidget
             analytics={analytics}
+            totalClicks={realTotalClicks}
             onViewDetail={() => setActiveNav('analytics')}
           />
 
@@ -48,11 +50,8 @@ export default function AnalyticsView() {
                 const catClicks = links
                   .filter((l) => l.category === cat.name)
                   .reduce((sum, l) => sum + (Number(l.clicks) || 0), 0);
-                const totalAll = Math.max(
-                  1,
-                  links.reduce((s, l) => s + (Number(l.clicks) || 0), 0)
-                );
-                const pct = Math.round((catClicks / totalAll) * 100);
+                const pct =
+                  realTotalClicks > 0 ? Math.round((catClicks / realTotalClicks) * 100) : 0;
                 const theme = getCardTheme(cat.theme);
                 return (
                   <div key={cat.id}>
@@ -66,8 +65,8 @@ export default function AnalyticsView() {
                     </div>
                     <div className="h-2 rounded-full bg-slate-200/70 dark:bg-white/10 overflow-hidden">
                       <div
-                        className={`h-full rounded-full ${theme.dotColor}`}
-                        style={{ width: `${Math.max(4, pct)}%` }}
+                        className={`h-full rounded-full ${theme.dotColor} transition-all duration-300`}
+                        style={{ width: `${pct === 0 ? 0 : Math.max(4, pct)}%` }}
                       />
                     </div>
                   </div>
@@ -87,7 +86,8 @@ export default function AnalyticsView() {
 
             <div className="space-y-3.5">
               {sortedLinks.map((item, idx) => {
-                const pct = Math.round(((Number(item.clicks) || 0) / maxClicks) * 100);
+                const itemClicks = Number(item.clicks) || 0;
+                const pct = maxClicks > 0 ? Math.round((itemClicks / maxClicks) * 100) : 0;
                 const theme = getCardTheme(item.theme);
                 return (
                   <div key={item.id} className="flex items-center gap-3">
@@ -105,13 +105,13 @@ export default function AnalyticsView() {
                           {item.title}
                         </span>
                         <span className="font-extrabold text-blue-600 dark:text-blue-400 shrink-0">
-                          {formatCompactNumber(item.clicks)} klik
+                          {formatCompactNumber(itemClicks)} klik
                         </span>
                       </div>
                       <div className="h-1.5 rounded-full bg-slate-200/70 dark:bg-white/10 overflow-hidden">
                         <div
-                          className="h-full rounded-full bg-gradient-to-r from-[#1668FF] to-cyan-400"
-                          style={{ width: `${Math.max(6, pct)}%` }}
+                          className="h-full rounded-full bg-gradient-to-r from-[#1668FF] to-cyan-400 transition-all duration-300"
+                          style={{ width: `${itemClicks === 0 ? 0 : Math.max(6, pct)}%` }}
                         />
                       </div>
                     </div>
@@ -126,24 +126,30 @@ export default function AnalyticsView() {
               <Clock className="w-4 h-4 text-indigo-500" />
               <span>Log Aktivitas Terbaru</span>
             </h2>
-            <div className="space-y-2">
-              {(analytics.recentLogs || []).map((log) => (
-                <div
-                  key={log.id}
-                  className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl bg-white/60 dark:bg-white/5 border border-white/80 dark:border-white/10 text-xs"
-                >
-                  <div className="font-semibold text-slate-800 dark:text-slate-100">
-                    {log.linkTitle}
-                    <span className="ml-2 px-2 py-0.5 rounded-full text-[10px] bg-blue-50 dark:bg-blue-500/15 text-blue-600 dark:text-blue-300 font-bold">
-                      {log.action}
-                    </span>
+            {(analytics.recentLogs || []).length > 0 ? (
+              <div className="space-y-2">
+                {analytics.recentLogs.map((log) => (
+                  <div
+                    key={log.id}
+                    className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl bg-white/60 dark:bg-white/5 border border-white/80 dark:border-white/10 text-xs"
+                  >
+                    <div className="font-semibold text-slate-800 dark:text-slate-100">
+                      {log.linkTitle}
+                      <span className="ml-2 px-2 py-0.5 rounded-full text-[10px] bg-blue-50 dark:bg-blue-500/15 text-blue-600 dark:text-blue-300 font-bold">
+                        {log.action}
+                      </span>
+                    </div>
+                    <div className="text-slate-500 dark:text-slate-400">
+                      {log.source} • {log.time}
+                    </div>
                   </div>
-                  <div className="text-slate-500 dark:text-slate-400">
-                    {log.source} • {log.time}
-                  </div>
-                </div>
-              ))}
-            </div>
+                ))}
+              </div>
+            ) : (
+              <p className="text-xs text-slate-500 dark:text-slate-400 py-4 text-center">
+                Belum ada aktivitas klik. Statistik akan tercatat otomatis saat pengunjung membuka tautan.
+              </p>
+            )}
           </div>
         </div>
       </div>

@@ -138,26 +138,32 @@ export default function Topbar({ onOpenShareModal }) {
                     )}
                   </div>
                   <div className="space-y-2 max-h-64 overflow-y-auto">
-                    {notifications.map((n) => (
-                      <div
-                        key={n.id}
-                        className={`p-2.5 rounded-xl text-xs transition-colors ${
-                          n.unread
-                            ? 'bg-blue-50/80 dark:bg-blue-500/15 border border-blue-100 dark:border-blue-400/20'
-                            : 'bg-slate-50/60 dark:bg-white/5'
-                        }`}
-                      >
-                        <div className="font-semibold text-slate-800 dark:text-slate-100">
-                          {n.title}
+                    {notifications.length > 0 ? (
+                      notifications.map((n) => (
+                        <div
+                          key={n.id}
+                          className={`p-2.5 rounded-xl text-xs transition-colors ${
+                            n.unread
+                              ? 'bg-blue-50/80 dark:bg-blue-500/15 border border-blue-100 dark:border-blue-400/20'
+                              : 'bg-slate-50/60 dark:bg-white/5'
+                          }`}
+                        >
+                          <div className="font-semibold text-slate-800 dark:text-slate-100">
+                            {n.title}
+                          </div>
+                          <p className="text-slate-500 dark:text-slate-300 mt-0.5 leading-snug">
+                            {n.description}
+                          </p>
+                          <span className="inline-block text-[10px] text-slate-400 mt-1">
+                            {n.time}
+                          </span>
                         </div>
-                        <p className="text-slate-500 dark:text-slate-300 mt-0.5 leading-snug">
-                          {n.description}
-                        </p>
-                        <span className="inline-block text-[10px] text-slate-400 mt-1">
-                          {n.time}
-                        </span>
-                      </div>
-                    ))}
+                      ))
+                    ) : (
+                      <p className="text-xs text-slate-500 dark:text-slate-400 text-center py-4">
+                        Belum ada notifikasi aktivitas.
+                      </p>
+                    )}
                   </div>
                 </div>
               )}

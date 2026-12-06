@@ -34,6 +34,11 @@ export default function DashboardWorkspace({
 
   const { links, categories, analytics, appearance } = appState;
 
+  const realTotalClicks = useMemo(
+    () => links.reduce((sum, l) => sum + (Number(l.clicks) || 0), 0),
+    [links]
+  );
+
   const filterPills = useMemo(() => {
     const dynamicCats = categories.map((c) => ({
       id: c.name,
@@ -214,6 +219,7 @@ export default function DashboardWorkspace({
           <div className="lg:col-span-5 xl:col-span-4 space-y-5">
             <AnalyticsWidget
               analytics={analytics}
+              totalClicks={realTotalClicks}
               onViewDetail={() => setActiveNav('analytics')}
             />
 

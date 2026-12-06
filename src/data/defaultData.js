@@ -63,7 +63,7 @@ export const DEFAULT_LINKS = [
     customBadge: 'Website Resmi',
     visible: true,
     pinned: false,
-    clicks: 5840,
+    clicks: 0,
     tags: ['website', 'profil', 'ppdb', 'resmi'],
     createdAt: '2026-11-10T08:00:00.000Z',
   },
@@ -80,7 +80,7 @@ export const DEFAULT_LINKS = [
     customBadge: 'Folder Drive',
     visible: true,
     pinned: true,
-    clicks: 4920,
+    clicks: 0,
     tags: ['drive', 'administrasi', 'dapodik', 'sk', 'surat'],
     createdAt: '2026-11-12T09:15:00.000Z',
   },
@@ -97,7 +97,7 @@ export const DEFAULT_LINKS = [
     customBadge: 'Album Foto',
     visible: true,
     pinned: false,
-    clicks: 4180,
+    clicks: 0,
     tags: ['foto', 'video', 'album', 'dokumentasi', 'kegiatan'],
     createdAt: '2026-11-14T10:30:00.000Z',
   },
@@ -114,7 +114,7 @@ export const DEFAULT_LINKS = [
     customBadge: 'Folder Drive',
     visible: true,
     pinned: true,
-    clicks: 3640,
+    clicks: 0,
     tags: ['sarpras', 'revitalisasi', '2026', 'pembangunan', 'laporan'],
     createdAt: '2026-11-18T11:00:00.000Z',
   },
@@ -131,7 +131,7 @@ export const DEFAULT_LINKS = [
     customBadge: 'Spreadsheet',
     visible: true,
     pinned: false,
-    clicks: 2890,
+    clicks: 0,
     tags: ['sheets', 'jadwal', 'piket', 'guru', 'kbm'],
     createdAt: '2026-11-20T07:45:00.000Z',
   },
@@ -148,7 +148,7 @@ export const DEFAULT_LINKS = [
     customBadge: 'Formulir',
     visible: true,
     pinned: false,
-    clicks: 2150,
+    clicks: 0,
     tags: ['forms', 'ppdb', 'layanan', 'pendaftaran'],
     createdAt: '2026-11-22T13:20:00.000Z',
   },
@@ -165,7 +165,7 @@ export const DEFAULT_LINKS = [
     customBadge: 'Dokumen',
     visible: true,
     pinned: false,
-    clicks: 1240,
+    clicks: 0,
     tags: ['docs', 'surat', 'bos', 'template'],
     createdAt: '2026-11-25T14:00:00.000Z',
   },
@@ -182,92 +182,22 @@ export const DEFAULT_LINKS = [
     customBadge: 'Website',
     visible: true,
     pinned: false,
-    clicks: 940,
+    clicks: 0,
     tags: ['portofolio', 'karya', 'project', 'inovasi'],
     createdAt: '2026-11-29T16:10:00.000Z',
   },
 ];
 
-export const DEFAULT_ANALYTICS = {
-  baseTotalClicks: 24800,
-  visitors: 8200,
-  uniqueClicks: 3100,
-  trends: {
-    clicks: 12.5,
-    visitors: 18.1,
-    unique: 14.7,
-  },
-  weeklySeries: [
-    { day: 'Sen', clicks: 2650, visitors: 920, growth: 8.4 },
-    { day: 'Sel', clicks: 3120, visitors: 1090, growth: 11.2 },
-    { day: 'Rab', clicks: 2890, visitors: 980, growth: 9.6 },
-    { day: 'Kam', clicks: 3940, visitors: 1340, growth: 18.1 },
-    { day: 'Jum', clicks: 3480, visitors: 1180, growth: 14.3 },
-    { day: 'Sab', clicks: 4310, visitors: 1420, growth: 16.8 },
-    { day: 'Min', clicks: 4410, visitors: 1270, growth: 15.2 },
-  ],
-  recentLogs: [
-    { id: 'log-1', linkTitle: 'Folder Utama Administrasi Sekolah', action: 'Dibuka', time: '2 menit lalu', source: 'Admin Dashboard' },
-    { id: 'log-2', linkTitle: 'Revitalisasi Sekolah 2026', action: 'Link Disalin', time: '14 menit lalu', source: 'Quick Copy' },
-    { id: 'log-3', linkTitle: 'Album Dokumentasi Sekolah', action: 'Dibuka', time: '41 menit lalu', source: 'Public Portal' },
-    { id: 'log-4', linkTitle: 'Jadwal Pelajaran & Piket Guru', action: 'Dibuka', time: '1 jam lalu', source: 'Public Portal' },
-  ],
-};
-
-export const DEFAULT_APPEARANCE = {
-  darkMode: false,
-  cardDensity: 'comfortable', // 'comfortable' | 'compact'
-  glassIntensity: 'high', // 'high' | 'medium'
-  showClickCounts: true,
-  highlightLinkId: 'link-folder-administrasi',
-};
-
-export const DEFAULT_NOTIFICATIONS = [
-  {
-    id: 'notif-1',
-    title: 'Folder Revitalisasi 2026 diakses 42x hari ini',
-    description: 'Lonjakan akses dari pengawas & komite sekolah.',
-    time: '5 menit lalu',
-    unread: true,
-  },
-  {
-    id: 'notif-2',
-    title: 'Sinkronisasi Drive Parser Aktif',
-    description: 'Semua 6 tautan Google Drive terdeteksi otomatis dengan ikon kategori.',
-    time: '1 jam lalu',
-    unread: true,
-  },
-  {
-    id: 'notif-3',
-    title: 'Backup JSON Direkomendasikan',
-    description: 'Simpan salinan konfigurasi tautan secara berkala dari menu Settings.',
-    time: 'Hari ini',
-    unread: true,
-  },
-];
-
-export const DEFAULT_APP_STATE = {
-  version: '1.0.0',
-  profile: DEFAULT_PROFILE,
-  categories: DEFAULT_CATEGORIES,
-  links: DEFAULT_LINKS,
-  analytics: DEFAULT_ANALYTICS,
-  appearance: DEFAULT_APPEARANCE,
-  notifications: DEFAULT_NOTIFICATIONS,
-};
-
-export const EMPTY_PRODUCTION_STATE = {
-  version: '1.0.0',
-  profile: {
-    ...DEFAULT_PROFILE,
-  },
-  categories: DEFAULT_CATEGORIES,
-  links: [],
-  analytics: {
+export function createZeroAnalytics() {
+  return {
     baseTotalClicks: 0,
     visitors: 0,
     uniqueClicks: 0,
-    trends: { clicks: 0, visitors: 0, unique: 0 },
+    trends: {
+      clicks: 0,
+      visitors: 0,
+      unique: 0,
+    },
     weeklySeries: [
       { day: 'Sen', clicks: 0, visitors: 0, growth: 0 },
       { day: 'Sel', clicks: 0, visitors: 0, growth: 0 },
@@ -278,7 +208,39 @@ export const EMPTY_PRODUCTION_STATE = {
       { day: 'Min', clicks: 0, visitors: 0, growth: 0 },
     ],
     recentLogs: [],
+  };
+}
+
+export const DEFAULT_ANALYTICS = createZeroAnalytics();
+
+export const DEFAULT_APPEARANCE = {
+  darkMode: false,
+  cardDensity: 'comfortable', // 'comfortable' | 'compact'
+  glassIntensity: 'high', // 'high' | 'medium'
+  showClickCounts: true,
+  highlightLinkId: 'link-folder-administrasi',
+};
+
+export const DEFAULT_NOTIFICATIONS = [];
+
+export const DEFAULT_APP_STATE = {
+  version: '2.0.0',
+  profile: DEFAULT_PROFILE,
+  categories: DEFAULT_CATEGORIES,
+  links: DEFAULT_LINKS,
+  analytics: createZeroAnalytics(),
+  appearance: DEFAULT_APPEARANCE,
+  notifications: DEFAULT_NOTIFICATIONS,
+};
+
+export const EMPTY_PRODUCTION_STATE = {
+  version: '2.0.0',
+  profile: {
+    ...DEFAULT_PROFILE,
   },
+  categories: DEFAULT_CATEGORIES,
+  links: [],
+  analytics: createZeroAnalytics(),
   appearance: {
     ...DEFAULT_APPEARANCE,
     highlightLinkId: '',

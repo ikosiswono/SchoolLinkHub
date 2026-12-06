@@ -33,6 +33,7 @@ function PortalShell() {
     upsertLink,
     deleteLink,
     deleteCategory,
+    resetAnalyticsOnly,
     resetToDefaultState,
     clearDemoData,
     addToast,
@@ -84,13 +85,28 @@ function PortalShell() {
     });
   };
 
+  const requestResetAnalytics = () => {
+    setConfirmState({
+      open: true,
+      title: 'Reset Statistik Analytics ke 0?',
+      message:
+        'Seluruh hitungan Total Klik, Pengunjung, Klik Unik, grafik mingguan, dan log aktivitas akan direset ke 0 tanpa menghapus daftar tautan Anda.',
+      confirmLabel: 'Reset ke 0',
+      danger: true,
+      onConfirm: () => {
+        resetAnalyticsOnly();
+        setConfirmState((prev) => ({ ...prev, open: false }));
+      },
+    });
+  };
+
   const requestResetData = () => {
     setConfirmState({
       open: true,
-      title: 'Kembalikan ke Data Demo Sekolah?',
+      title: 'Kembalikan ke Daftar Tautan Sekolah Awal?',
       message:
-        'Semua perubahan profil, kategori, dan tautan kustom akan dikembalikan ke data demo awal UPTD SDN 1 Gabuskulon.',
-      confirmLabel: 'Kembalikan Demo',
+        'Profil, kategori, dan 8 tautan standar UPTD SDN 1 Gabuskulon akan dikembalikan dengan statistik klik mulai dari 0.',
+      confirmLabel: 'Kembalikan Tautan',
       danger: false,
       onConfirm: () => {
         resetToDefaultState();
@@ -145,6 +161,7 @@ function PortalShell() {
       case 'settings':
         return (
           <SettingsView
+            onRequestResetAnalytics={requestResetAnalytics}
             onRequestResetData={requestResetData}
             onRequestClearDemo={requestClearDemo}
           />
