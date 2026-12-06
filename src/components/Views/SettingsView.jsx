@@ -15,6 +15,10 @@ import {
   CloudDownload,
   FileCode2,
   BarChart3,
+  KeyRound,
+  Eye,
+  EyeOff,
+  Wand2,
 } from 'lucide-react';
 import appsScriptCode from '../../../backend/apps-script/Code.gs?raw';
 import { useLinksStore } from '../../store/useLinksStore';
@@ -45,6 +49,49 @@ export default function SettingsView({
   const [testing, setTesting] = useState(false);
   const [testResult, setTestResult] = useState(null);
   const [copiedCode, setCopiedCode] = useState(false);
+  const [showToken, setShowToken] = useState(false);
+  const [copiedToken, setCopiedToken] = useState(false);
+
+  const getPreparedAppsScriptCode = () => {
+    const cleanToken = String(apiCfg.apiKey || '').trim();
+    if (!cleanToken) return appsScriptCode;
+    const escaped = cleanToken.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+    return appsScriptCode.replace(
+      "var EXPECTED_TOKEN = '';",
+      `var EXPECTED_TOKEN = '${escaped}';`
+    );
+  };
+
+  const handleGenerateToken = () => {
+    let token = '';
+    if (typeof crypto !== 'undefined' && crypto.getRandomValues) {
+      const bytes = new Uint8Array(12);
+      crypto.getRandomValues(bytes);
+      token =
+        'slh_sec_' +
+        Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+    } else {
+      token = `slh_sec_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
+    }
+    const nextCfg = { ...apiCfg, apiKey: token };
+    setApiCfg(nextCfg);
+    saveApiConfig(nextCfg);
+    setShowToken(true);
+    addToast('Token Keamanan dibuat! Otomatis disisipkan saat salin/unduh Code.gs');
+  };
+
+  const handleCopyToken = async () => {
+    const token = String(apiCfg.apiKey || '').trim();
+    if (!token) return;
+    try {
+      await navigator.clipboard.writeText(token);
+      setCopiedToken(true);
+      addToast('Token Keamanan disalin ke clipboard');
+      setTimeout(() => setCopiedToken(false), 1800);
+    } catch {
+      addToast('Gagal menyalin token', 'error');
+    }
+  };
 
   const handleExportJson = () => {
     createBackupDownload(appState);
@@ -66,9 +113,13 @@ export default function SettingsView({
 
   const handleCopyAppsScript = async () => {
     try {
-      await navigator.clipboard.writeText(appsScriptCode);
+      await navigator.clipboard.writeText(getPreparedAppsScriptCode());
       setCopiedCode(true);
-      addToast('Kode Google Apps Script (Code.gs) disalin ke clipboard!');
+      addToast(
+        apiCfg.apiKey?.trim()
+          ? 'Code.gs (termasuk Token Keamanan) disalin ke clipboard!'
+          : 'Kode Google Apps Script (Code.gs) disalin ke clipboard!'
+      );
       setTimeout(() => setCopiedCode(false), 2000);
     } catch {
       addToast('Gagal menyalin kode Apps Script', 'error');
@@ -76,7 +127,7 @@ export default function SettingsView({
   };
 
   const handleDownloadAppsScript = () => {
-    const blob = new Blob([appsScriptCode], { type: 'text/plain;charset=utf-8' });
+    const blob = new Blob([getPreparedAppsScriptCode()], { type: 'text/plain;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
@@ -255,6 +306,27 @@ export default function SettingsView({
               </li>
             </ol>
 
+            {String(apiCfg.apiKey || '').trim() ? (
+              <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-emerald-50/90 dark:bg-emerald-500/15 border border-emerald-200 dark:border-emerald-400/25 text-[11px] font-semibold text-emerald-800 dark:text-emerald-300">
+                <span className="inline-flex items-center gap-1.5">
+                  <KeyRound className="w-3.5 h-3.5 shrink-0" />
+                  Token keamanan aktif dan otomatis disisipkan ke dalam <code>Code.gs</code>.
+                </span>
+              </div>
+            ) : (
+              <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl bg-blue-50/80 dark:bg-blue-500/10 border border-blue-200/70 dark:border-blue-400/20 text-[11px] text-slate-600 dark:text-slate-300">
+                <span>Ingin membatasi akses tulis/baca ke database Apps Script?</span>
+                <button
+                  type="button"
+                  onClick={handleGenerateToken}
+                  className="inline-flex items-center gap-1 font-bold text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
+                >
+                  <Wand2 className="w-3 h-3" />
+                  <span>Buat Token Keamanan</span>
+                </button>
+              </div>
+            )}
+
             <div className="flex flex-wrap gap-2.5 pt-1">
               <button
                 type="button"
@@ -350,16 +422,64 @@ export default function SettingsView({
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-slate-700 dark:text-slate-200 mb-1.5">
-                  Token Keamanan / API Key (Opsional)
-                </label>
-                <input
-                  type="password"
-                  value={apiCfg.apiKey}
-                  onChange={(e) => setApiCfg((p) => ({ ...p, apiKey: e.target.value }))}
-                  placeholder="Kosongkan jika EXPECTED_TOKEN di Code.gs kosong"
-                  className="w-full h-10 px-3.5 rounded-xl bg-white/80 dark:bg-slate-900/60 border border-slate-200 dark:border-white/15 text-sm text-slate-900 dark:text-white"
-                />
+                <div className="flex items-center justify-between gap-2 mb-1.5">
+                  <label className="block text-xs font-bold text-slate-700 dark:text-slate-200">
+                    Token Keamanan / API Key (Opsional)
+                  </label>
+                  <button
+                    type="button"
+                    onClick={handleGenerateToken}
+                    className="inline-flex items-center gap-1 text-[11px] font-bold text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
+                  >
+                    <Wand2 className="w-3 h-3" />
+                    <span>Buat Token Acak</span>
+                  </button>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <div className="relative flex-1">
+                    <KeyRound className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <input
+                      type={showToken ? 'text' : 'password'}
+                      value={apiCfg.apiKey}
+                      onChange={(e) => setApiCfg((p) => ({ ...p, apiKey: e.target.value }))}
+                      placeholder="Kosongkan jika tanpa token, atau klik Buat Token Acak"
+                      className="w-full h-10 pl-9 pr-10 rounded-xl bg-white/80 dark:bg-slate-900/60 border border-slate-200 dark:border-white/15 text-sm text-slate-900 dark:text-white"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowToken((prev) => !prev)}
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-white cursor-pointer"
+                      aria-label={showToken ? 'Sembunyikan token' : 'Tampilkan token'}
+                    >
+                      {showToken ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                    </button>
+                  </div>
+
+                  {String(apiCfg.apiKey || '').trim() && (
+                    <button
+                      type="button"
+                      onClick={handleCopyToken}
+                      className={`h-10 px-3.5 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer shrink-0 ${
+                        copiedToken
+                          ? 'btn-3d-emerald'
+                          : 'btn-3d-glass text-slate-700 dark:text-slate-100'
+                      }`}
+                      title="Salin Token Keamanan"
+                    >
+                      {copiedToken ? (
+                        <Check className="w-3.5 h-3.5" />
+                      ) : (
+                        <Copy className="w-3.5 h-3.5" />
+                      )}
+                      <span>{copiedToken ? 'Tersalin' : 'Salin'}</span>
+                    </button>
+                  )}
+                </div>
+
+                <p className="mt-1.5 text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
+                  Token ini otomatis disisipkan ke <code>EXPECTED_TOKEN</code> saat Anda menyalin/mengunduh <code>Code.gs</code>, dan dapat dipasang di Vercel sebagai <code>VITE_APPS_SCRIPT_TOKEN</code>.
+                </p>
               </div>
 
               <label className="flex items-center gap-2 text-xs font-semibold text-slate-700 dark:text-slate-200 cursor-pointer">

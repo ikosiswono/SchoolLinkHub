@@ -154,9 +154,24 @@ function setupDatabase() {
   return ss.getUrl();
 }
 
+/**
+ * Opsional: simpan token keamanan di Script Properties jika tidak ingin menaruhnya langsung di EXPECTED_TOKEN.
+ */
+function setSecurityToken(newToken) {
+  PropertiesService.getScriptProperties().setProperty('API_TOKEN', String(newToken || '').trim());
+  Logger.log('API_TOKEN diperbarui.');
+}
+
 function isAuthorized_(token) {
-  if (!EXPECTED_TOKEN) return true;
-  return String(token || '') === String(EXPECTED_TOKEN);
+  var propToken = '';
+  try {
+    propToken = PropertiesService.getScriptProperties().getProperty('API_TOKEN') || '';
+  } catch (e) {
+    propToken = '';
+  }
+  var required = propToken || EXPECTED_TOKEN;
+  if (!required) return true;
+  return String(token || '') === String(required);
 }
 
 function jsonResponse_(obj) {
