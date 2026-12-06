@@ -43,15 +43,17 @@ export function resetVisitorTrackingKeys() {
   }
 }
 
+export const DEFAULT_APPS_SCRIPT_URL =
+  'https://script.google.com/macros/s/AKfycbwa4OR8AHM9kPng4g48ze8e7vtT37WH_Y6N-UP3Yber1fSqdB6UYedY-ALMsj4tNJRs5Q/exec';
+
 /**
  * Backend Connector Abstraction (`apiService.js`)
- * Uses localStorage as immediate persistent storage by default,
- * while supporting zero-CORS-preflight Google Apps Script Web App sync,
- * Supabase REST, or Custom REST API without modifying UI components.
+ * Uses localStorage as immediate cache & offline persistence while defaulting
+ * to the embedded Google Apps Script Web App endpoint (overridable via VITE_APPS_SCRIPT_URL).
  */
 function getEnvDefaultConfig() {
   const env = typeof import.meta !== 'undefined' && import.meta.env ? import.meta.env : {};
-  const envUrl = String(env.VITE_APPS_SCRIPT_URL || '').trim();
+  const envUrl = String(env.VITE_APPS_SCRIPT_URL || DEFAULT_APPS_SCRIPT_URL).trim();
   const envToken = String(env.VITE_APPS_SCRIPT_TOKEN || '').trim();
 
   if (envUrl) {
@@ -62,7 +64,8 @@ function getEnvDefaultConfig() {
       autoSync: true,
       lastSyncedAt: null,
       spreadsheetUrl: '',
-      fromEnv: true,
+      fromEnv: Boolean(env.VITE_APPS_SCRIPT_URL),
+      manualLocal: false,
     };
   }
 
@@ -74,6 +77,7 @@ function getEnvDefaultConfig() {
     lastSyncedAt: null,
     spreadsheetUrl: '',
     fromEnv: false,
+    manualLocal: false,
   };
 }
 
@@ -83,8 +87,13 @@ export function getApiConfig() {
     const raw = localStorage.getItem(API_CONFIG_KEY);
     if (!raw) return defaults;
     const parsed = JSON.parse(raw);
-    if (!parsed.endpointUrl && defaults.endpointUrl) {
-      return { ...defaults, ...parsed, provider: defaults.provider, endpointUrl: defaults.endpointUrl };
+    if (!parsed.manualLocal && !parsed.endpointUrl && defaults.endpointUrl) {
+      return {
+        ...defaults,
+        ...parsed,
+        provider: defaults.provider,
+        endpointUrl: defaults.endpointUrl,
+      };
     }
     return {
       ...defaults,

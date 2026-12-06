@@ -25,6 +25,7 @@ import { useLinksStore } from '../../store/useLinksStore';
 import {
   apiService,
   createBackupDownload,
+  DEFAULT_APPS_SCRIPT_URL,
   getApiConfig,
   isAppsScriptEditorUrl,
   saveApiConfig,
@@ -144,6 +145,7 @@ export default function SettingsView({
     const cleaned = {
       ...apiCfg,
       endpointUrl: (apiCfg.endpointUrl || '').trim(),
+      manualLocal: apiCfg.provider === 'local',
     };
     setApiCfg(cleaned);
     saveApiConfig(cleaned);
@@ -391,7 +393,18 @@ export default function SettingsView({
             </label>
             <select
               value={apiCfg.provider}
-              onChange={(e) => setApiCfg((p) => ({ ...p, provider: e.target.value }))}
+              onChange={(e) => {
+                const nextProvider = e.target.value;
+                setApiCfg((p) => ({
+                  ...p,
+                  provider: nextProvider,
+                  manualLocal: nextProvider === 'local',
+                  endpointUrl:
+                    nextProvider === 'apps_script' && !p.endpointUrl
+                      ? DEFAULT_APPS_SCRIPT_URL
+                      : p.endpointUrl,
+                }));
+              }}
               className="w-full h-10 px-3.5 rounded-xl bg-white/80 dark:bg-slate-900/60 border border-slate-200 dark:border-white/15 text-sm text-slate-900 dark:text-white"
             >
               <option value="local">Local Storage (Default / Offline-Ready)</option>
