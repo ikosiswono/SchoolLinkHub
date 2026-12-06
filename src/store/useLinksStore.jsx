@@ -1,0 +1,526 @@
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+} from 'react';
+import { DEFAULT_APP_STATE, EMPTY_PRODUCTION_STATE } from '../data/defaultData';
+import {
+  apiService,
+  getApiConfig,
+  loadLocalState,
+  parseImportedBackup,
+  saveLocalState,
+} from '../services/apiService';
+import { normalizeUrl, parseDriveUrl } from '../utils/driveParser';
+
+const LinksStoreContext = createContext(null);
+const SearchContext = createContext(null);
+
+export function LinksStoreProvider({ children }) {
+  const [appState, setAppState] = useState(() => loadLocalState());
+  const [activeNav, setActiveNav] = useState('dashboard');
+  const [isPublicMode, setIsPublicMode] = useState(() => {
+    if (typeof window === 'undefined') return false;
+    return new URLSearchParams(window.location.search).get('mode') === 'public';
+  });
+  const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [activeCategory, setActiveCategory] = useState('Semua');
+  const [toasts, setToasts] = useState([]);
+  const [syncStatus, setSyncStatus] = useState('idle'); // 'idle' | 'syncing' | 'synced' | 'error'
+
+  // Sync dark mode class on <html>
+  useEffect(() => {
+    const isDark = Boolean(appState?.appearance?.darkMode);
+    document.documentElement.classList.toggle('dark', isDark);
+  }, [appState?.appearance?.darkMode]);
+
+  // Persist appState whenever it changes
+  useEffect(() => {
+    saveLocalState(appState);
+  }, [appState]);
+
+  const addToast = useCallback((message, type = 'success') => {
+    const id = `toast-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    setToasts((prev) => [...prev.slice(-3), { id, message, type }]);
+    setTimeout(() => {
+      setToasts((prev) => prev.filter((t) => t.id !== id));
+    }, 3200);
+  }, []);
+
+  // Optional initial hydrate from connected Google Apps Script / remote DB
+  useEffect(() => {
+    const cfg = getApiConfig();
+    if (!cfg.autoSync || !cfg.endpointUrl || cfg.provider === 'local') return;
+
+    let cancelled = false;
+    setSyncStatus('syncing');
+    apiService
+      .fetchFullState()
+      .then((res) => {
+        if (cancelled) return;
+        if (res.ok && res.hasData && res.state) {
+          setAppState(res.state);
+        }
+        setSyncStatus('synced');
+      })
+      .catch(() => {
+        if (!cancelled) setSyncStatus('error');
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const dismissToast = useCallback((id) => {
+    setToasts((prev) => prev.filter((t) => t.id !== id));
+  }, []);
+
+  const toggleDarkMode = useCallback(() => {
+    setAppState((prev) => {
+      const nextAppearance = { ...prev.appearance, darkMode: !prev.appearance.darkMode };
+      apiService.syncAction('updateAppearance', { appearance: nextAppearance });
+      return {
+        ...prev,
+        appearance: nextAppearance,
+      };
+    });
+  }, []);
+
+  const togglePublicMode = useCallback(
+    (forceValue) => {
+      const next = typeof forceValue === 'boolean' ? forceValue : !isPublicMode;
+      setIsPublicMode(next);
+      addToast(
+        next ? 'Mode Publik aktif — tampilan bersih untuk pengunjung' : 'Kembali ke Dashboard Admin',
+        'info'
+      );
+      if (next) {
+        setActiveNav('dashboard');
+        setIsMobileSidebarOpen(false);
+      }
+    },
+    [isPublicMode, addToast]
+  );
+
+  const updateProfile = useCallback(
+    (profilePatch) => {
+      const nextProfile = { ...appState.profile, ...profilePatch };
+      setAppState((prev) => ({
+        ...prev,
+        profile: nextProfile,
+      }));
+      apiService.syncAction('updateProfile', { profile: nextProfile });
+      addToast('Profil sekolah diperbarui');
+    },
+    [appState.profile, addToast]
+  );
+
+  const updateAppearance = useCallback(
+    (appearancePatch) => {
+      const nextAppearance = { ...appState.appearance, ...appearancePatch };
+      setAppState((prev) => ({
+        ...prev,
+        appearance: nextAppearance,
+      }));
+      apiService.syncAction('updateAppearance', { appearance: nextAppearance });
+    },
+    [appState.appearance]
+  );
+
+  const upsertLink = useCallback(
+    async (linkPayload) => {
+      const normalizedUrl = normalizeUrl(linkPayload.url);
+      const parsed = parseDriveUrl(normalizedUrl);
+      const isEdit = Boolean(linkPayload.id);
+
+      const prepared = {
+        id: linkPayload.id || `link-${Date.now()}`,
+        title: linkPayload.title.trim(),
+        subtitle: (linkPayload.subtitle || '').trim(),
+        url: normalizedUrl,
+        category: linkPayload.category || parsed.suggestedCategory,
+        theme: linkPayload.theme || parsed.accentTheme,
+        iconName: linkPayload.iconName || parsed.iconName,
+        thumbnailUrl: (linkPayload.thumbnailUrl || '').trim(),
+        linkType: parsed.type,
+        customBadge: linkPayload.customBadge || parsed.shortBadge,
+        visible: linkPayload.visible !== undefined ? Boolean(linkPayload.visible) : true,
+        pinned: Boolean(linkPayload.pinned),
+        clicks: Number(linkPayload.clicks) || 0,
+        tags: Array.isArray(linkPayload.tags)
+          ? linkPayload.tags
+          : String(linkPayload.tags || '')
+              .split(',')
+              .map((s) => s.trim())
+              .filter(Boolean),
+        createdAt: linkPayload.createdAt || new Date().toISOString(),
+      };
+
+      setAppState((prev) => {
+        const exists = prev.links.some((item) => item.id === prepared.id);
+        const nextLinks = exists
+          ? prev.links.map((item) => (item.id === prepared.id ? prepared : item))
+          : [prepared, ...prev.links];
+        return { ...prev, links: nextLinks };
+      });
+
+      apiService.syncAction('saveLink', { link: prepared });
+      addToast(isEdit ? 'Tautan berhasil diperbarui' : 'Link baru berhasil ditambah');
+      return prepared;
+    },
+    [addToast]
+  );
+
+  const deleteLink = useCallback(
+    (linkId) => {
+      setAppState((prev) => ({
+        ...prev,
+        links: prev.links.filter((item) => item.id !== linkId),
+        appearance:
+          prev.appearance.highlightLinkId === linkId
+            ? { ...prev.appearance, highlightLinkId: '' }
+            : prev.appearance,
+      }));
+      apiService.syncAction('deleteLink', { id: linkId });
+      addToast('Tautan dihapus', 'info');
+    },
+    [addToast]
+  );
+
+  const togglePinLink = useCallback(
+    (linkId) => {
+      const target = appState.links.find((item) => item.id === linkId);
+      if (!target) return;
+      const updated = { ...target, pinned: !target.pinned };
+      setAppState((prev) => ({
+        ...prev,
+        links: prev.links.map((item) => (item.id === linkId ? updated : item)),
+      }));
+      apiService.syncAction('saveLink', { link: updated });
+      addToast(updated.pinned ? 'Tautan di-pin ke posisi teratas' : 'Pin tautan dilepas', 'info');
+    },
+    [appState.links, addToast]
+  );
+
+  const toggleVisibilityLink = useCallback(
+    (linkId) => {
+      const target = appState.links.find((item) => item.id === linkId);
+      if (!target) return;
+      const updated = { ...target, visible: !target.visible };
+      setAppState((prev) => ({
+        ...prev,
+        links: prev.links.map((item) => (item.id === linkId ? updated : item)),
+      }));
+      apiService.syncAction('saveLink', { link: updated });
+      addToast(updated.visible ? 'Tautan ditampilkan ke publik' : 'Tautan diarsipkan', 'info');
+    },
+    [appState.links, addToast]
+  );
+
+  const reorderLinks = useCallback(
+    (sourceId, targetId) => {
+      if (!sourceId || !targetId || sourceId === targetId) return;
+      const list = [...appState.links];
+      const fromIdx = list.findIndex((item) => item.id === sourceId);
+      const toIdx = list.findIndex((item) => item.id === targetId);
+      if (fromIdx === -1 || toIdx === -1) return;
+      const [moved] = list.splice(fromIdx, 1);
+      list.splice(toIdx, 0, moved);
+      setAppState((prev) => ({ ...prev, links: list }));
+      apiService.syncAction('reorderLinks', { links: list });
+    },
+    [appState.links]
+  );
+
+  const moveLinkStep = useCallback(
+    (linkId, direction) => {
+      const list = [...appState.links];
+      const idx = list.findIndex((item) => item.id === linkId);
+      if (idx === -1) return;
+      const swapIdx = direction === 'up' ? idx - 1 : idx + 1;
+      if (swapIdx < 0 || swapIdx >= list.length) return;
+      [list[idx], list[swapIdx]] = [list[swapIdx], list[idx]];
+      setAppState((prev) => ({ ...prev, links: list }));
+      apiService.syncAction('reorderLinks', { links: list });
+    },
+    [appState.links]
+  );
+
+  const recordLinkAction = useCallback(async (linkId, sourceLabel = 'Portal') => {
+    setAppState((prev) => {
+      const target = prev.links.find((l) => l.id === linkId);
+      if (!target) return prev;
+      const nextLinks = prev.links.map((l) =>
+        l.id === linkId ? { ...l, clicks: (Number(l.clicks) || 0) + 1 } : l
+      );
+      const dayIndex = (new Date().getDay() + 6) % 7;
+      const nextSeries = prev.analytics.weeklySeries.map((entry, idx) =>
+        idx === dayIndex ? { ...entry, clicks: entry.clicks + 1 } : entry
+      );
+      const nextLog = {
+        id: `log-${Date.now()}`,
+        linkTitle: target.title,
+        action: sourceLabel === 'Quick Copy' ? 'Link Disalin' : 'Dibuka',
+        time: 'Baru saja',
+        source: sourceLabel,
+      };
+      return {
+        ...prev,
+        links: nextLinks,
+        analytics: {
+          ...prev.analytics,
+          baseTotalClicks: (prev.analytics.baseTotalClicks || 0) + 1,
+          weeklySeries: nextSeries,
+          recentLogs: [nextLog, ...(prev.analytics.recentLogs || [])].slice(0, 12),
+        },
+      };
+    });
+    apiService.syncAction('trackClick', { id: linkId, source: sourceLabel });
+  }, []);
+
+  const copyLinkUrl = useCallback(
+    async (link) => {
+      try {
+        await navigator.clipboard.writeText(link.url);
+        addToast(`Link "${link.title}" disalin!`);
+        recordLinkAction(link.id, 'Quick Copy');
+      } catch {
+        addToast('Gagal menyalin ke clipboard', 'error');
+      }
+    },
+    [addToast, recordLinkAction]
+  );
+
+  // Category CRUD
+  const addCategory = useCallback(
+    (catPayload) => {
+      const cleanName = catPayload.name.trim();
+      if (!cleanName) return;
+      const exists = appState.categories.some(
+        (c) => c.name.toLowerCase() === cleanName.toLowerCase()
+      );
+      if (exists) {
+        addToast('Kategori dengan nama tersebut sudah ada', 'error');
+        return;
+      }
+      const nextCat = {
+        id: cleanName,
+        name: cleanName,
+        description: (catPayload.description || '').trim() || 'Kategori folder tautan sekolah',
+        theme: catPayload.theme || 'blue',
+        iconName: catPayload.iconName || 'FolderOpen',
+      };
+      const nextCategories = [...appState.categories, nextCat];
+      setAppState((prev) => ({
+        ...prev,
+        categories: nextCategories,
+      }));
+      apiService.syncAction('saveCategories', { categories: nextCategories });
+      addToast(`Kategori "${cleanName}" ditambahkan`);
+    },
+    [appState.categories, addToast]
+  );
+
+  const deleteCategory = useCallback(
+    (categoryId) => {
+      const fallback =
+        appState.categories.find((c) => c.id !== categoryId)?.name || 'Website & Layanan';
+      const nextCategories = appState.categories.filter((c) => c.id !== categoryId);
+      const nextLinks = appState.links.map((l) =>
+        l.category === categoryId ? { ...l, category: fallback } : l
+      );
+      setAppState((prev) => ({
+        ...prev,
+        categories: nextCategories,
+        links: nextLinks,
+      }));
+      apiService.syncAction('saveCategories', { categories: nextCategories });
+      apiService.syncAction('reorderLinks', { links: nextLinks });
+      setActiveCategory('Semua');
+      addToast('Kategori berhasil dihapus', 'info');
+    },
+    [appState.categories, appState.links, addToast]
+  );
+
+  const markNotificationsRead = useCallback(() => {
+    setAppState((prev) => ({
+      ...prev,
+      notifications: prev.notifications.map((n) => ({ ...n, unread: false })),
+    }));
+  }, []);
+
+  const importStateJson = useCallback(
+    (rawText) => {
+      try {
+        const restored = parseImportedBackup(rawText);
+        setAppState(restored);
+        apiService.pushFullState(restored, 'syncAll').catch(() => {});
+        addToast('Backup JSON berhasil dipulihkan');
+        return true;
+      } catch (err) {
+        addToast(err.message || 'Gagal memproses file JSON', 'error');
+        return false;
+      }
+    },
+    [addToast]
+  );
+
+  const resetToDefaultState = useCallback(() => {
+    const fresh = structuredClone(DEFAULT_APP_STATE);
+    setAppState(fresh);
+    setActiveCategory('Semua');
+    setSearchQuery('');
+    apiService.pushFullState(fresh, 'resetData').catch(() => {});
+    addToast('Data portal dikembalikan ke data demo awal', 'info');
+  }, [addToast]);
+
+  const clearDemoData = useCallback(() => {
+    const clean = structuredClone(EMPTY_PRODUCTION_STATE);
+    setAppState(clean);
+    setActiveCategory('Semua');
+    setSearchQuery('');
+    apiService.pushFullState(clean, 'resetData').catch(() => {});
+    addToast('Data demo dibersihkan — portal siap diisi data sekolah asli', 'info');
+  }, [addToast]);
+
+  const pushAllToBackend = useCallback(async () => {
+    setSyncStatus('syncing');
+    try {
+      const res = await apiService.pushFullState(appState, 'syncAll');
+      if (res?.skipped) {
+        setSyncStatus('idle');
+        addToast('Atur dan simpan URL endpoint Apps Script terlebih dahulu', 'error');
+        return { ok: false };
+      }
+      setSyncStatus('synced');
+      addToast('Seluruh data portal berhasil dipublish ke Google Sheets!');
+      return { ok: true, ...res };
+    } catch (err) {
+      setSyncStatus('error');
+      addToast(`Gagal sinkronisasi ke backend: ${err.message}`, 'error');
+      return { ok: false, error: err.message };
+    }
+  }, [appState, addToast]);
+
+  const pullFromBackend = useCallback(async () => {
+    setSyncStatus('syncing');
+    try {
+      const res = await apiService.fetchFullState();
+      if (res?.skipped) {
+        setSyncStatus('idle');
+        addToast('Atur dan simpan URL endpoint Apps Script terlebih dahulu', 'error');
+        return { ok: false };
+      }
+      if (res.ok && res.state) {
+        setAppState(res.state);
+        setSyncStatus('synced');
+        addToast('Data terbaru berhasil ditarik dari Google Sheets!');
+        return { ok: true, ...res };
+      }
+      setSyncStatus('error');
+      return { ok: false };
+    } catch (err) {
+      setSyncStatus('error');
+      addToast(`Gagal menarik data: ${err.message}`, 'error');
+      return { ok: false, error: err.message };
+    }
+  }, [addToast]);
+
+  const storeValue = useMemo(
+    () => ({
+      appState,
+      activeNav,
+      setActiveNav,
+      isPublicMode,
+      togglePublicMode,
+      isMobileSidebarOpen,
+      setIsMobileSidebarOpen,
+      toasts,
+      addToast,
+      dismissToast,
+      syncStatus,
+      toggleDarkMode,
+      updateProfile,
+      updateAppearance,
+      upsertLink,
+      deleteLink,
+      togglePinLink,
+      toggleVisibilityLink,
+      reorderLinks,
+      moveLinkStep,
+      recordLinkAction,
+      copyLinkUrl,
+      addCategory,
+      deleteCategory,
+      markNotificationsRead,
+      importStateJson,
+      resetToDefaultState,
+      clearDemoData,
+      pushAllToBackend,
+      pullFromBackend,
+    }),
+    [
+      appState,
+      activeNav,
+      isPublicMode,
+      togglePublicMode,
+      isMobileSidebarOpen,
+      toasts,
+      addToast,
+      dismissToast,
+      syncStatus,
+      toggleDarkMode,
+      updateProfile,
+      updateAppearance,
+      upsertLink,
+      deleteLink,
+      togglePinLink,
+      toggleVisibilityLink,
+      reorderLinks,
+      moveLinkStep,
+      recordLinkAction,
+      copyLinkUrl,
+      addCategory,
+      deleteCategory,
+      markNotificationsRead,
+      importStateJson,
+      resetToDefaultState,
+      clearDemoData,
+      pushAllToBackend,
+      pullFromBackend,
+    ]
+  );
+
+  const searchValue = useMemo(
+    () => ({
+      searchQuery,
+      setSearchQuery,
+      activeCategory,
+      setActiveCategory,
+    }),
+    [searchQuery, activeCategory]
+  );
+
+  return (
+    <LinksStoreContext.Provider value={storeValue}>
+      <SearchContext.Provider value={searchValue}>{children}</SearchContext.Provider>
+    </LinksStoreContext.Provider>
+  );
+}
+
+export function useLinksStore() {
+  const ctx = useContext(LinksStoreContext);
+  if (!ctx) throw new Error('useLinksStore must be used inside LinksStoreProvider');
+  return ctx;
+}
+
+export function useSearchFilter() {
+  const ctx = useContext(SearchContext);
+  if (!ctx) throw new Error('useSearchFilter must be used inside LinksStoreProvider');
+  return ctx;
+}

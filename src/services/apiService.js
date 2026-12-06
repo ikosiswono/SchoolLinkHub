@@ -1,0 +1,388 @@
+import { DEFAULT_APP_STATE } from '../data/defaultData';
+
+const STORAGE_KEY = 'school_linkhub_portal_state_v1';
+const API_CONFIG_KEY = 'school_linkhub_api_config_v1';
+
+/**
+ * Backend Connector Abstraction (`apiService.js`)
+ * Uses localStorage as immediate persistent storage by default,
+ * while supporting zero-CORS-preflight Google Apps Script Web App sync,
+ * Supabase REST, or Custom REST API without modifying UI components.
+ */
+function getEnvDefaultConfig() {
+  const env = typeof import.meta !== 'undefined' && import.meta.env ? import.meta.env : {};
+  const envUrl = String(env.VITE_APPS_SCRIPT_URL || '').trim();
+  const envToken = String(env.VITE_APPS_SCRIPT_TOKEN || '').trim();
+
+  if (envUrl) {
+    return {
+      provider: 'apps_script',
+      endpointUrl: envUrl,
+      apiKey: envToken,
+      autoSync: true,
+      lastSyncedAt: null,
+      spreadsheetUrl: '',
+      fromEnv: true,
+    };
+  }
+
+  return {
+    provider: 'local', // 'local' | 'apps_script' | 'supabase' | 'custom_rest'
+    endpointUrl: '',
+    apiKey: '',
+    autoSync: true,
+    lastSyncedAt: null,
+    spreadsheetUrl: '',
+    fromEnv: false,
+  };
+}
+
+export function getApiConfig() {
+  const defaults = getEnvDefaultConfig();
+  try {
+    const raw = localStorage.getItem(API_CONFIG_KEY);
+    if (!raw) return defaults;
+    const parsed = JSON.parse(raw);
+    if (!parsed.endpointUrl && defaults.endpointUrl) {
+      return { ...defaults, ...parsed, provider: defaults.provider, endpointUrl: defaults.endpointUrl };
+    }
+    return {
+      ...defaults,
+      ...parsed,
+    };
+  } catch {
+    return defaults;
+  }
+}
+
+export function saveApiConfig(config) {
+  try {
+    localStorage.setItem(API_CONFIG_KEY, JSON.stringify(config));
+    return config;
+  } catch (err) {
+    console.error('Failed to persist API config:', err);
+    return config;
+  }
+}
+
+export function mergeWithDefaults(parsed, { preserveEmptyLinks = false } = {}) {
+  const hasLinksArray = Array.isArray(parsed?.links);
+  return {
+    ...DEFAULT_APP_STATE,
+    ...parsed,
+    profile: {
+      ...DEFAULT_APP_STATE.profile,
+      ...(parsed?.profile || {}),
+      socials: Array.isArray(parsed?.profile?.socials)
+        ? parsed.profile.socials
+        : DEFAULT_APP_STATE.profile.socials,
+    },
+    categories:
+      Array.isArray(parsed?.categories) && parsed.categories.length > 0
+        ? parsed.categories
+        : DEFAULT_APP_STATE.categories,
+    links: hasLinksArray
+      ? preserveEmptyLinks || parsed.links.length > 0
+        ? parsed.links
+        : []
+      : DEFAULT_APP_STATE.links,
+    analytics: {
+      ...DEFAULT_APP_STATE.analytics,
+      ...(parsed?.analytics || {}),
+      trends: {
+        ...DEFAULT_APP_STATE.analytics.trends,
+        ...(parsed?.analytics?.trends || {}),
+      },
+      weeklySeries:
+        Array.isArray(parsed?.analytics?.weeklySeries) &&
+        parsed.analytics.weeklySeries.length > 0
+          ? parsed.analytics.weeklySeries
+          : DEFAULT_APP_STATE.analytics.weeklySeries,
+      recentLogs: Array.isArray(parsed?.analytics?.recentLogs)
+        ? parsed.analytics.recentLogs
+        : DEFAULT_APP_STATE.analytics.recentLogs,
+    },
+    appearance: {
+      ...DEFAULT_APP_STATE.appearance,
+      ...(parsed?.appearance || {}),
+    },
+    notifications: Array.isArray(parsed?.notifications)
+      ? parsed.notifications
+      : DEFAULT_APP_STATE.notifications,
+  };
+}
+
+export function loadLocalState() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) return structuredClone(DEFAULT_APP_STATE);
+    const parsed = JSON.parse(raw);
+    return mergeWithDefaults(parsed, { preserveEmptyLinks: true });
+  } catch (err) {
+    console.warn('Corrupted local state detected, restoring defaults:', err);
+    return structuredClone(DEFAULT_APP_STATE);
+  }
+}
+
+export function saveLocalState(state) {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    return true;
+  } catch (err) {
+    console.error('Failed to save state to localStorage:', err);
+    return false;
+  }
+}
+
+function buildAppsScriptGetUrl(baseUrl, action, token = '') {
+  const url = new URL(baseUrl);
+  url.searchParams.set('action', action);
+  if (token) url.searchParams.set('token', token);
+  return url.toString();
+}
+
+async function remoteRequest(action, payload = {}, overrideConfig = null) {
+  const cfg = overrideConfig || getApiConfig();
+  if (!cfg.endpointUrl || cfg.provider === 'local') {
+    return { skipped: true };
+  }
+
+  const isAppsScript = cfg.provider === 'apps_script';
+  const isGet = action === 'fetch' || action === 'ping';
+
+  let targetUrl = cfg.endpointUrl;
+  const fetchOptions = {
+    method: isGet ? 'GET' : 'POST',
+    redirect: 'follow',
+  };
+
+  if (isAppsScript) {
+    if (isGet) {
+      targetUrl = buildAppsScriptGetUrl(cfg.endpointUrl, action, cfg.apiKey);
+    } else {
+      // text/plain avoids CORS preflight OPTIONS which Google Apps Script Web App rejects
+      fetchOptions.headers = { 'Content-Type': 'text/plain;charset=utf-8' };
+      fetchOptions.body = JSON.stringify({
+        action,
+        token: cfg.apiKey || '',
+        payload,
+      });
+    }
+  } else {
+    const headers = { 'Content-Type': 'application/json' };
+    if (cfg.apiKey) {
+      headers.Authorization = `Bearer ${cfg.apiKey}`;
+      headers.apikey = cfg.apiKey;
+    }
+    fetchOptions.headers = headers;
+    if (!isGet) {
+      fetchOptions.body = JSON.stringify({ action, payload });
+    }
+  }
+
+  const response = await fetch(targetUrl, fetchOptions);
+  if (!response.ok) {
+    throw new Error(`HTTP ${response.status}`);
+  }
+
+  const data = await response.json().catch(() => ({ ok: true }));
+  if (data && data.ok === false) {
+    throw new Error(data.error || 'Server backend mengembalikan error.');
+  }
+  return data;
+}
+
+export const apiService = {
+  isRemoteActive() {
+    const cfg = getApiConfig();
+    return Boolean(cfg.autoSync && cfg.endpointUrl && cfg.provider !== 'local');
+  },
+
+  async fetchFullState() {
+    const cfg = getApiConfig();
+    if (!cfg.endpointUrl || cfg.provider === 'local') {
+      return { skipped: true, state: loadLocalState() };
+    }
+
+    const res = await remoteRequest('fetch');
+    const remoteState = res?.data && typeof res.data === 'object' ? res.data : res;
+    if (res?.spreadsheetUrl) {
+      saveApiConfig({
+        ...cfg,
+        spreadsheetUrl: res.spreadsheetUrl,
+        lastSyncedAt: new Date().toISOString(),
+      });
+    }
+    const merged = mergeWithDefaults(remoteState, { preserveEmptyLinks: true });
+    return {
+      ok: true,
+      hasData: Boolean(res?.hasData || (remoteState?.links && remoteState.links.length > 0)),
+      spreadsheetUrl: res?.spreadsheetUrl || cfg.spreadsheetUrl || '',
+      state: merged,
+    };
+  },
+
+  async pushFullState(state, actionName = 'syncAll') {
+    const cfg = getApiConfig();
+    if (!cfg.endpointUrl || cfg.provider === 'local') {
+      return { skipped: true };
+    }
+    const res = await remoteRequest(actionName, { state });
+    saveApiConfig({
+      ...cfg,
+      spreadsheetUrl: res?.spreadsheetUrl || cfg.spreadsheetUrl || '',
+      lastSyncedAt: new Date().toISOString(),
+    });
+    return res;
+  },
+
+  async fetchLinks() {
+    const state = loadLocalState();
+    if (this.isRemoteActive()) {
+      try {
+        const res = await this.fetchFullState();
+        if (res.ok && res.hasData) return res.state.links;
+      } catch (err) {
+        console.warn('Remote fetchLinks fallback to localStorage:', err.message);
+      }
+    }
+    return state.links;
+  },
+
+  async saveLink(link, currentState) {
+    const exists = currentState.links.some((item) => item.id === link.id);
+    const nextLinks = exists
+      ? currentState.links.map((item) => (item.id === link.id ? link : item))
+      : [link, ...currentState.links];
+
+    const nextState = { ...currentState, links: nextLinks };
+    saveLocalState(nextState);
+
+    if (this.isRemoteActive()) {
+      remoteRequest('saveLink', { link }).catch((err) =>
+        console.warn('Remote saveLink error:', err.message)
+      );
+    }
+    return nextState;
+  },
+
+  async deleteLink(linkId, currentState) {
+    const nextLinks = currentState.links.filter((item) => item.id !== linkId);
+    const nextState = { ...currentState, links: nextLinks };
+    saveLocalState(nextState);
+
+    if (this.isRemoteActive()) {
+      remoteRequest('deleteLink', { id: linkId }).catch((err) =>
+        console.warn('Remote deleteLink error:', err.message)
+      );
+    }
+    return nextState;
+  },
+
+  syncAction(action, payload) {
+    if (!this.isRemoteActive()) return Promise.resolve({ skipped: true });
+    return remoteRequest(action, payload).catch((err) => {
+      console.warn(`Remote ${action} error:`, err.message);
+      return { ok: false, error: err.message };
+    });
+  },
+
+  async trackClick(linkId, sourceLabel, currentState) {
+    const target = currentState.links.find((l) => l.id === linkId);
+    if (!target) return currentState;
+
+    const nextLinks = currentState.links.map((l) =>
+      l.id === linkId ? { ...l, clicks: (Number(l.clicks) || 0) + 1 } : l
+    );
+
+    const dayIndex = (new Date().getDay() + 6) % 7;
+    const nextSeries = currentState.analytics.weeklySeries.map((entry, idx) =>
+      idx === dayIndex ? { ...entry, clicks: entry.clicks + 1 } : entry
+    );
+
+    const nextLog = {
+      id: `log-${Date.now()}`,
+      linkTitle: target.title,
+      action: sourceLabel === 'Quick Copy' ? 'Link Disalin' : 'Dibuka',
+      time: 'Baru saja',
+      source: sourceLabel,
+    };
+
+    const nextState = {
+      ...currentState,
+      links: nextLinks,
+      analytics: {
+        ...currentState.analytics,
+        baseTotalClicks: (currentState.analytics.baseTotalClicks || 0) + 1,
+        weeklySeries: nextSeries,
+        recentLogs: [nextLog, ...(currentState.analytics.recentLogs || [])].slice(0, 12),
+      },
+    };
+    saveLocalState(nextState);
+
+    if (this.isRemoteActive()) {
+      remoteRequest('trackClick', { id: linkId, source: sourceLabel }).catch(() => {});
+    }
+    return nextState;
+  },
+
+  async testConnection(endpointUrl, apiKey = '', provider = 'apps_script') {
+    if (!endpointUrl) {
+      return { ok: false, message: 'URL endpoint belum diisi.' };
+    }
+    try {
+      const override = {
+        provider,
+        endpointUrl: endpointUrl.trim(),
+        apiKey,
+      };
+      const res = await remoteRequest(
+        provider === 'apps_script' ? 'ping' : 'fetch',
+        {},
+        override
+      );
+      return {
+        ok: true,
+        spreadsheetUrl: res?.spreadsheetUrl || '',
+        spreadsheetName: res?.spreadsheetName || '',
+        message:
+          res?.message ||
+          `Terhubung sukses ke backend${res?.spreadsheetName ? ` (${res.spreadsheetName})` : ''}!`,
+      };
+    } catch (err) {
+      return {
+        ok: false,
+        message: `Gagal menghubungi endpoint: ${err.message}`,
+      };
+    }
+  },
+};
+
+export function createBackupDownload(state) {
+  const payload = {
+    exportedAt: new Date().toISOString(),
+    app: 'School LinkHub & Drive Portal',
+    data: state,
+  };
+  const blob = new Blob([JSON.stringify(payload, null, 2)], {
+    type: 'application/json',
+  });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  const slug = state?.profile?.publicSlug || 'school-linkhub';
+  a.href = url;
+  a.download = `backup-${slug}-${new Date().toISOString().slice(0, 10)}.json`;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+}
+
+export function parseImportedBackup(rawText) {
+  const parsed = JSON.parse(rawText);
+  const candidate = parsed?.data && typeof parsed.data === 'object' ? parsed.data : parsed;
+  if (!candidate || !Array.isArray(candidate.links) || !candidate.profile) {
+    throw new Error('Format JSON tidak valid: properti profile atau links tidak ditemukan.');
+  }
+  return mergeWithDefaults(candidate, { preserveEmptyLinks: true });
+}
