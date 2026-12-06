@@ -20,6 +20,7 @@ import {
   loadLocalState,
   parseImportedBackup,
   resetVisitorTrackingKeys,
+  sanitizePublicState,
   saveAuthSession,
   saveLocalState,
 } from '../services/apiService';
@@ -49,6 +50,15 @@ export function LinksStoreProvider({ children }) {
   const [toasts, setToasts] = useState([]);
   const [syncStatus, setSyncStatus] = useState('idle'); // 'idle' | 'syncing' | 'synced' | 'error'
 
+  // Unauthenticated visitors are ALWAYS locked to public view and cannot reach Dashboard views
+  const effectivePublicMode = !currentUser ? true : isPublicMode;
+  const effectiveActiveNav = !currentUser ? 'dashboard' : activeNav;
+
+  const exposedAppState = useMemo(
+    () => (!currentUser ? sanitizePublicState(appState) : appState),
+    [appState, currentUser]
+  );
+
   // Sync dark mode class on <html>
   useEffect(() => {
     const isDark = Boolean(appState?.appearance?.darkMode);
@@ -60,6 +70,14 @@ export function LinksStoreProvider({ children }) {
     saveLocalState(appState);
   }, [appState]);
 
+  const safeSetActiveNav = useCallback(
+    (nav) => {
+      if (!currentUser) return;
+      setActiveNav(nav);
+    },
+    [currentUser]
+  );
+
   const addToast = useCallback((message, type = 'success') => {
     const id = `toast-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
     setToasts((prev) => [...prev.slice(-3), { id, message, type }]);
@@ -68,15 +86,19 @@ export function LinksStoreProvider({ children }) {
     }, 3200);
   }, []);
 
-  // Optional initial hydrate from connected Google Apps Script / remote DB
+  // Initial hydrate from connected Google Apps Script:
+  // Public visitors ONLY fetch sanitized public links (no dashboard stats or hidden links)
   useEffect(() => {
     const cfg = getApiConfig();
     if (!cfg.autoSync || !cfg.endpointUrl || cfg.provider === 'local') return;
 
     let cancelled = false;
     setSyncStatus('syncing');
-    apiService
-      .fetchFullState()
+    const loader = currentUser
+      ? apiService.fetchFullState()
+      : apiService.fetchPublicState();
+
+    loader
       .then((res) => {
         if (cancelled) return;
         if (typeof res.hasRegisteredAdmin === 'boolean') {
@@ -94,7 +116,7 @@ export function LinksStoreProvider({ children }) {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [currentUser]);
 
   const dismissToast = useCallback((id) => {
     setToasts((prev) => prev.filter((t) => t.id !== id));
@@ -103,24 +125,29 @@ export function LinksStoreProvider({ children }) {
   const toggleDarkMode = useCallback(() => {
     setAppState((prev) => {
       const nextAppearance = { ...prev.appearance, darkMode: !prev.appearance.darkMode };
-      apiService.syncAction('updateAppearance', { appearance: nextAppearance });
+      if (currentUser) {
+        apiService.syncAction('updateAppearance', { appearance: nextAppearance });
+      }
       return {
         ...prev,
         appearance: nextAppearance,
       };
     });
-  }, []);
+  }, [currentUser]);
 
   const togglePublicMode = useCallback(
     (forceValue) => {
-      const next = typeof forceValue === 'boolean' ? forceValue : !isPublicMode;
-      if (!next && !currentUser) {
-        addToast('Silakan login dengan Akun Google terdaftar untuk masuk Dashboard Admin', 'info');
+      const next = typeof forceValue === 'boolean' ? forceValue : !effectivePublicMode;
+      if (!currentUser) {
+        setIsPublicMode(true);
+        if (!next) {
+          addToast('User belum login hanya dapat melihat link publik yang dibagikan.', 'info');
+        }
         return false;
       }
       setIsPublicMode(next);
       addToast(
-        next ? 'Mode Publik aktif — tampilan bersih untuk pengunjung' : 'Masuk ke Dashboard Admin',
+        next ? 'Mode Publik aktif — hanya menampilkan link yang dibagikan' : 'Masuk ke Dashboard Admin',
         'info'
       );
       if (next) {
@@ -129,7 +156,7 @@ export function LinksStoreProvider({ children }) {
       }
       return true;
     },
-    [isPublicMode, currentUser, addToast]
+    [effectivePublicMode, currentUser, addToast]
   );
 
   const registerAccount = useCallback(
@@ -163,15 +190,17 @@ export function LinksStoreProvider({ children }) {
           setAppState((prev) => ({
             ...prev,
             hasRegisteredAdmin: true,
-            profile: {
-              ...prev.profile,
-              name: regPayload.fullName,
-              role: regPayload.role,
-              institution: regPayload.institution,
-              location: regPayload.location || prev.profile.location,
-              registeredEmail: regPayload.googleEmail,
-              verified: true,
-            },
+            profile: prev.profile?.registeredEmail
+              ? prev.profile
+              : {
+                  ...prev.profile,
+                  name: regPayload.fullName,
+                  role: regPayload.role,
+                  institution: regPayload.institution,
+                  location: regPayload.location || prev.profile.location,
+                  registeredEmail: regPayload.googleEmail,
+                  verified: true,
+                },
           }));
         }
 
@@ -236,6 +265,7 @@ export function LinksStoreProvider({ children }) {
 
   const updateProfile = useCallback(
     (profilePatch) => {
+      if (!currentUser) return;
       const nextProfile = { ...appState.profile, ...profilePatch };
       setAppState((prev) => ({
         ...prev,
@@ -244,11 +274,12 @@ export function LinksStoreProvider({ children }) {
       apiService.syncAction('updateProfile', { profile: nextProfile });
       addToast('Profil sekolah diperbarui');
     },
-    [appState.profile, addToast]
+    [currentUser, appState.profile, addToast]
   );
 
   const updateAppearance = useCallback(
     (appearancePatch) => {
+      if (!currentUser) return;
       const nextAppearance = { ...appState.appearance, ...appearancePatch };
       setAppState((prev) => ({
         ...prev,
@@ -256,11 +287,12 @@ export function LinksStoreProvider({ children }) {
       }));
       apiService.syncAction('updateAppearance', { appearance: nextAppearance });
     },
-    [appState.appearance]
+    [currentUser, appState.appearance]
   );
 
   const upsertLink = useCallback(
     async (linkPayload) => {
+      if (!currentUser) return null;
       const normalizedUrl = normalizeUrl(linkPayload.url);
       const parsed = parseDriveUrl(normalizedUrl);
       const isEdit = Boolean(linkPayload.id);
@@ -279,6 +311,8 @@ export function LinksStoreProvider({ children }) {
         visible: linkPayload.visible !== undefined ? Boolean(linkPayload.visible) : true,
         pinned: Boolean(linkPayload.pinned),
         clicks: Number(linkPayload.clicks) || 0,
+        ownerEmail: linkPayload.ownerEmail || currentUser.googleEmail || '',
+        ownerName: linkPayload.ownerName || currentUser.fullName || '',
         tags: Array.isArray(linkPayload.tags)
           ? linkPayload.tags
           : String(linkPayload.tags || '')
@@ -300,11 +334,12 @@ export function LinksStoreProvider({ children }) {
       addToast(isEdit ? 'Tautan berhasil diperbarui' : 'Link baru berhasil ditambah');
       return prepared;
     },
-    [addToast]
+    [currentUser, addToast]
   );
 
   const deleteLink = useCallback(
     (linkId) => {
+      if (!currentUser) return;
       setAppState((prev) => ({
         ...prev,
         links: prev.links.filter((item) => item.id !== linkId),
@@ -316,11 +351,12 @@ export function LinksStoreProvider({ children }) {
       apiService.syncAction('deleteLink', { id: linkId });
       addToast('Tautan dihapus', 'info');
     },
-    [addToast]
+    [currentUser, addToast]
   );
 
   const togglePinLink = useCallback(
     (linkId) => {
+      if (!currentUser) return;
       const target = appState.links.find((item) => item.id === linkId);
       if (!target) return;
       const updated = { ...target, pinned: !target.pinned };
@@ -331,11 +367,12 @@ export function LinksStoreProvider({ children }) {
       apiService.syncAction('saveLink', { link: updated });
       addToast(updated.pinned ? 'Tautan di-pin ke posisi teratas' : 'Pin tautan dilepas', 'info');
     },
-    [appState.links, addToast]
+    [currentUser, appState.links, addToast]
   );
 
   const toggleVisibilityLink = useCallback(
     (linkId) => {
+      if (!currentUser) return;
       const target = appState.links.find((item) => item.id === linkId);
       if (!target) return;
       const updated = { ...target, visible: !target.visible };
@@ -344,13 +381,14 @@ export function LinksStoreProvider({ children }) {
         links: prev.links.map((item) => (item.id === linkId ? updated : item)),
       }));
       apiService.syncAction('saveLink', { link: updated });
-      addToast(updated.visible ? 'Tautan ditampilkan ke publik' : 'Tautan diarsipkan', 'info');
+      addToast(updated.visible ? 'Tautan dibagikan ke publik' : 'Tautan dipindahkan ke arsip privat', 'info');
     },
-    [appState.links, addToast]
+    [currentUser, appState.links, addToast]
   );
 
   const reorderLinks = useCallback(
     (sourceId, targetId) => {
+      if (!currentUser) return;
       if (!sourceId || !targetId || sourceId === targetId) return;
       const list = [...appState.links];
       const fromIdx = list.findIndex((item) => item.id === sourceId);
@@ -361,11 +399,12 @@ export function LinksStoreProvider({ children }) {
       setAppState((prev) => ({ ...prev, links: list }));
       apiService.syncAction('reorderLinks', { links: list });
     },
-    [appState.links]
+    [currentUser, appState.links]
   );
 
   const moveLinkStep = useCallback(
     (linkId, direction) => {
+      if (!currentUser) return;
       const list = [...appState.links];
       const idx = list.findIndex((item) => item.id === linkId);
       if (idx === -1) return;
@@ -375,7 +414,7 @@ export function LinksStoreProvider({ children }) {
       setAppState((prev) => ({ ...prev, links: list }));
       apiService.syncAction('reorderLinks', { links: list });
     },
-    [appState.links]
+    [currentUser, appState.links]
   );
 
   const recordLinkAction = useCallback(async (linkId, sourceLabel = 'Portal') => {
@@ -453,6 +492,7 @@ export function LinksStoreProvider({ children }) {
   // Category CRUD
   const addCategory = useCallback(
     (catPayload) => {
+      if (!currentUser) return;
       const cleanName = catPayload.name.trim();
       if (!cleanName) return;
       const exists = appState.categories.some(
@@ -477,11 +517,12 @@ export function LinksStoreProvider({ children }) {
       apiService.syncAction('saveCategories', { categories: nextCategories });
       addToast(`Kategori "${cleanName}" ditambahkan`);
     },
-    [appState.categories, addToast]
+    [currentUser, appState.categories, addToast]
   );
 
   const deleteCategory = useCallback(
     (categoryId) => {
+      if (!currentUser) return;
       const fallback =
         appState.categories.find((c) => c.id !== categoryId)?.name || 'Website & Layanan';
       const nextCategories = appState.categories.filter((c) => c.id !== categoryId);
@@ -498,18 +539,20 @@ export function LinksStoreProvider({ children }) {
       setActiveCategory('Semua');
       addToast('Kategori berhasil dihapus', 'info');
     },
-    [appState.categories, appState.links, addToast]
+    [currentUser, appState.categories, appState.links, addToast]
   );
 
   const markNotificationsRead = useCallback(() => {
+    if (!currentUser) return;
     setAppState((prev) => ({
       ...prev,
       notifications: prev.notifications.map((n) => ({ ...n, unread: false })),
     }));
-  }, []);
+  }, [currentUser]);
 
   const importStateJson = useCallback(
     (rawText) => {
+      if (!currentUser) return false;
       try {
         const restored = parseImportedBackup(rawText);
         setAppState(restored);
@@ -521,10 +564,11 @@ export function LinksStoreProvider({ children }) {
         return false;
       }
     },
-    [addToast]
+    [currentUser, addToast]
   );
 
   const resetAnalyticsOnly = useCallback(() => {
+    if (!currentUser) return;
     resetVisitorTrackingKeys();
     const zeroAnalytics = createZeroAnalytics();
     const zeroLinks = appState.links.map((l) => ({ ...l, clicks: 0 }));
@@ -537,9 +581,10 @@ export function LinksStoreProvider({ children }) {
     setAppState(nextState);
     apiService.pushFullState(nextState, 'resetData').catch(() => {});
     addToast('Statistik analytics direset ke 0', 'info');
-  }, [appState, addToast]);
+  }, [currentUser, appState, addToast]);
 
   const resetToDefaultState = useCallback(() => {
+    if (!currentUser) return;
     resetVisitorTrackingKeys();
     const fresh = structuredClone(DEFAULT_APP_STATE);
     setAppState(fresh);
@@ -547,9 +592,10 @@ export function LinksStoreProvider({ children }) {
     setSearchQuery('');
     apiService.pushFullState(fresh, 'resetData').catch(() => {});
     addToast('Data portal dikembalikan ke tautan sekolah awal (statistik 0)', 'info');
-  }, [addToast]);
+  }, [currentUser, addToast]);
 
   const clearDemoData = useCallback(() => {
+    if (!currentUser) return;
     resetVisitorTrackingKeys();
     const clean = {
       ...structuredClone(EMPTY_PRODUCTION_STATE),
@@ -564,9 +610,10 @@ export function LinksStoreProvider({ children }) {
     setSearchQuery('');
     apiService.pushFullState(clean, 'resetData').catch(() => {});
     addToast('Semua tautan & statistik dibersihkan ke 0', 'info');
-  }, [appState.profile, appState.categories, hasRegisteredAdmin, addToast]);
+  }, [currentUser, appState.profile, appState.categories, hasRegisteredAdmin, addToast]);
 
   const pushAllToBackend = useCallback(async () => {
+    if (!currentUser) return { ok: false };
     setSyncStatus('syncing');
     try {
       const res = await apiService.pushFullState(appState, 'syncAll');
@@ -583,9 +630,10 @@ export function LinksStoreProvider({ children }) {
       addToast(`Gagal sinkronisasi ke backend: ${err.message}`, 'error');
       return { ok: false, error: err.message };
     }
-  }, [appState, addToast]);
+  }, [currentUser, appState, addToast]);
 
   const pullFromBackend = useCallback(async () => {
+    if (!currentUser) return { ok: false };
     setSyncStatus('syncing');
     try {
       const res = await apiService.fetchFullState();
@@ -607,16 +655,16 @@ export function LinksStoreProvider({ children }) {
       addToast(`Gagal menarik data: ${err.message}`, 'error');
       return { ok: false, error: err.message };
     }
-  }, [addToast]);
+  }, [currentUser, addToast]);
 
   const storeValue = useMemo(
     () => ({
-      appState,
+      appState: exposedAppState,
       currentUser,
       hasRegisteredAdmin,
-      activeNav,
-      setActiveNav,
-      isPublicMode,
+      activeNav: effectiveActiveNav,
+      setActiveNav: safeSetActiveNav,
+      isPublicMode: effectivePublicMode,
       togglePublicMode,
       registerAccount,
       loginAccount,
@@ -649,11 +697,12 @@ export function LinksStoreProvider({ children }) {
       pullFromBackend,
     }),
     [
-      appState,
+      exposedAppState,
       currentUser,
       hasRegisteredAdmin,
-      activeNav,
-      isPublicMode,
+      effectiveActiveNav,
+      safeSetActiveNav,
+      effectivePublicMode,
       togglePublicMode,
       registerAccount,
       loginAccount,

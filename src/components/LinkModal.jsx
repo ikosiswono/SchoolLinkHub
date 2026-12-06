@@ -348,7 +348,10 @@ export default function LinkModal({
             </div>
 
             <div className="flex items-end gap-3 pb-1">
-              <label className="flex items-center gap-2 px-3 py-2 rounded-xl bg-white/70 dark:bg-slate-900/50 border border-slate-200 dark:border-white/10 cursor-pointer text-xs font-semibold text-slate-700 dark:text-slate-200 flex-1">
+              <label
+                className="flex items-center gap-2 px-3 py-2 rounded-xl bg-white/70 dark:bg-slate-900/50 border border-slate-200 dark:border-white/10 cursor-pointer text-xs font-semibold text-slate-700 dark:text-slate-200 flex-1"
+                title="Jika dicentang, tautan dapat dilihat pengunjung publik tanpa login"
+              >
                 <input
                   type="checkbox"
                   checked={visible}
@@ -356,7 +359,7 @@ export default function LinkModal({
                   className="rounded text-blue-600 focus:ring-blue-500"
                 />
                 <Eye className="w-3.5 h-3.5 text-blue-500" />
-                <span>Tampil Publik</span>
+                <span>{visible ? 'Bagikan ke Publik' : 'Privat (Dashboard)'}</span>
               </label>
 
               <label className="flex items-center gap-2 px-3 py-2 rounded-xl bg-white/70 dark:bg-slate-900/50 border border-slate-200 dark:border-white/10 cursor-pointer text-xs font-semibold text-slate-700 dark:text-slate-200 flex-1">

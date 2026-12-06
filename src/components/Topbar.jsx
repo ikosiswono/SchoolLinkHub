@@ -19,7 +19,6 @@ export default function Topbar({ onOpenShareModal, onOpenAuthModal }) {
   const {
     appState,
     currentUser,
-    hasRegisteredAdmin,
     isPublicMode,
     togglePublicMode,
     toggleDarkMode,
@@ -65,7 +64,7 @@ export default function Topbar({ onOpenShareModal, onOpenAuthModal }) {
             <div className="hidden sm:flex items-center gap-2 px-3.5 py-2.5 rounded-2xl glass-card shrink-0">
               <span className="h-2.5 w-2.5 rounded-full bg-emerald-500 animate-pulse" />
               <span className="text-xs font-semibold text-slate-700 dark:text-slate-200">
-                Portal Publik Sekolah
+                {currentUser ? 'Pratinjau Publik' : 'Tampilan Publik • Link Dibagikan'}
               </span>
             </div>
           )}
@@ -76,8 +75,12 @@ export default function Topbar({ onOpenShareModal, onOpenAuthModal }) {
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search links atau folder Drive..."
-              aria-label="Cari tautan atau folder Google Drive"
+              placeholder={
+                isPublicMode
+                  ? 'Cari tautan publik yang dibagikan...'
+                  : 'Search links atau folder Drive...'
+              }
+              aria-label="Cari tautan publik atau folder"
               className="w-full h-11 pl-11 pr-10 rounded-full glass-card text-sm text-slate-800 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/40 transition-all"
             />
             {searchQuery && (
@@ -111,22 +114,20 @@ export default function Topbar({ onOpenShareModal, onOpenAuthModal }) {
               <button
                 type="button"
                 onClick={() => onOpenAuthModal('login')}
-                className="flex items-center gap-1.5 h-10 px-4 rounded-full btn-3d-glass text-xs font-bold text-blue-700 dark:text-blue-300 cursor-pointer"
+                className="flex items-center gap-1.5 h-10 px-3.5 sm:px-4 rounded-full btn-3d-glass text-xs font-bold text-blue-700 dark:text-blue-300 cursor-pointer"
               >
                 <LogIn className="w-3.5 h-3.5" />
                 <span>Login</span>
               </button>
 
-              {!hasRegisteredAdmin && (
-                <button
-                  type="button"
-                  onClick={() => onOpenAuthModal('register')}
-                  className="hidden sm:flex items-center gap-1.5 h-10 px-4 rounded-full btn-3d-amber text-xs font-extrabold cursor-pointer"
-                >
-                  <UserPlus className="w-3.5 h-3.5" />
-                  <span>Daftar</span>
-                </button>
-              )}
+              <button
+                type="button"
+                onClick={() => onOpenAuthModal('register')}
+                className="flex items-center gap-1.5 h-10 px-3.5 sm:px-4 rounded-full btn-3d-amber text-xs font-extrabold cursor-pointer"
+              >
+                <UserPlus className="w-3.5 h-3.5" />
+                <span>Daftar</span>
+              </button>
             </>
           )}
 
@@ -216,7 +217,9 @@ export default function Topbar({ onOpenShareModal, onOpenAuthModal }) {
             className="flex items-center gap-2 h-10 px-4 sm:px-5 rounded-full btn-3d-primary text-xs sm:text-sm font-bold cursor-pointer"
           >
             <Share2 className="w-4 h-4" />
-            <span>Share Profile</span>
+            <span className="hidden sm:inline">
+              {isPublicMode ? 'Bagikan Link' : 'Share Profile'}
+            </span>
           </button>
         </div>
       </div>

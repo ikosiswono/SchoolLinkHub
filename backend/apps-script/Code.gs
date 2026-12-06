@@ -43,6 +43,18 @@ function doGet(e) {
       });
     }
 
+    if (action === 'fetchPublic') {
+      var publicState = readPublicState_(ss);
+      return jsonResponse_({
+        ok: true,
+        publicOnly: true,
+        spreadsheetUrl: ss.getUrl(),
+        spreadsheetName: ss.getName(),
+        hasData: publicState.links.length > 0 || publicState.hasRegisteredAdmin,
+        data: publicState,
+      });
+    }
+
     var state = readFullState_(ss);
     return jsonResponse_({
       ok: true,
@@ -81,6 +93,15 @@ function doPost(e) {
         ok: true,
         spreadsheetUrl: ss.getUrl(),
         data: readFullState_(ss),
+      });
+    }
+
+    if (action === 'fetchPublic') {
+      return jsonResponse_({
+        ok: true,
+        publicOnly: true,
+        spreadsheetUrl: ss.getUrl(),
+        data: readPublicState_(ss),
       });
     }
 
@@ -236,6 +257,8 @@ function ensureSheets_(ss) {
     'clicks',
     'tags_json',
     'createdAt',
+    'ownerEmail',
+    'ownerName',
   ]);
   ensureSheetWithHeaders_(ss, SHEET_LOGS, [
     'id',
@@ -274,6 +297,14 @@ function ensureSheetWithHeaders_(ss, name, headers) {
     sheet.getRange(1, 1, 1, headers.length).setValues([headers]);
     sheet.getRange(1, 1, 1, headers.length).setFontWeight('bold');
     sheet.setFrozenRows(1);
+  } else if (sheet.getLastColumn() < headers.length) {
+    var existingCols = sheet.getLastColumn();
+    var missingHeaders = headers.slice(existingCols);
+    if (missingHeaders.length > 0) {
+      var missingRange = sheet.getRange(1, existingCols + 1, 1, missingHeaders.length);
+      missingRange.setValues([missingHeaders]);
+      missingRange.setFontWeight('bold');
+    }
   }
   return sheet;
 }
@@ -355,7 +386,8 @@ function readLinksSheet_(ss) {
   var lastRow = sheet.getLastRow();
   if (lastRow < 2) return [];
 
-  var rows = sheet.getRange(2, 1, lastRow - 1, 16).getValues();
+  var numCols = Math.max(16, Math.min(18, sheet.getLastColumn() || 16));
+  var rows = sheet.getRange(2, 1, lastRow - 1, numCols).getValues();
   rows.sort(function (a, b) {
     return (Number(a[0]) || 0) - (Number(b[0]) || 0);
   });
@@ -386,6 +418,8 @@ function readLinksSheet_(ss) {
       clicks: Number(r[13]) || 0,
       tags: Array.isArray(tags) ? tags : [],
       createdAt: String(r[15] || ''),
+      ownerEmail: numCols >= 17 ? String(r[16] || '') : '',
+      ownerName: numCols >= 18 ? String(r[17] || '') : '',
     });
   }
   return result;
@@ -409,14 +443,17 @@ function linkToRow_(link, sortOrder) {
     Number(link.clicks) || 0,
     JSON.stringify(Array.isArray(link.tags) ? link.tags : []),
     link.createdAt || new Date().toISOString(),
+    link.ownerEmail || '',
+    link.ownerName || '',
   ];
 }
 
 function writeLinksSheet_(ss, links) {
   var sheet = ss.getSheetByName(SHEET_LINKS);
   var lastRow = sheet.getLastRow();
+  var clearCols = Math.max(18, sheet.getLastColumn() || 18);
   if (lastRow >= 2) {
-    sheet.getRange(2, 1, lastRow - 1, 16).clearContent();
+    sheet.getRange(2, 1, lastRow - 1, clearCols).clearContent();
   }
   if (!links || links.length === 0) return;
 
@@ -424,7 +461,7 @@ function writeLinksSheet_(ss, links) {
   for (var i = 0; i < links.length; i++) {
     rows.push(linkToRow_(links[i], i + 1));
   }
-  sheet.getRange(2, 1, rows.length, 16).setValues(rows);
+  sheet.getRange(2, 1, rows.length, 18).setValues(rows);
 }
 
 function upsertLinkRow_(ss, link) {
@@ -437,7 +474,7 @@ function upsertLinkRow_(ss, link) {
     for (var i = 0; i < ids.length; i++) {
       if (String(ids[i][0]) === String(link.id)) {
         var existingOrder = sheet.getRange(i + 2, 1).getValue() || i + 1;
-        sheet.getRange(i + 2, 1, 1, 16).setValues([linkToRow_(link, existingOrder)]);
+        sheet.getRange(i + 2, 1, 1, 18).setValues([linkToRow_(link, existingOrder)]);
         return;
       }
     }
@@ -588,6 +625,75 @@ function readFullState_(ss) {
     },
     appearance: cfg.appearance || null,
     notifications: Array.isArray(cfg.notifications) ? cfg.notifications : [],
+  };
+}
+
+function readPublicState_(ss) {
+  var cfg = readConfigMap_(ss);
+  var rawProfile = cfg.profile || null;
+  var safeProfile = rawProfile
+    ? {
+        name: rawProfile.name || 'Portal Sekolah',
+        verified: Boolean(rawProfile.verified),
+        role: rawProfile.role || 'Direktori Tautan & Google Drive Sekolah',
+        institution: rawProfile.institution || 'Portal Resmi Sekolah',
+        location: rawProfile.location || '',
+        tagline: rawProfile.tagline || '',
+        avatarUrl: rawProfile.avatarUrl || '/images/avatar-operator.jpg',
+        bannerUrl: rawProfile.bannerUrl || '/images/school-banner.jpg',
+        publicSlug: rawProfile.publicSlug || 'portal-sekolah',
+        socials: Array.isArray(rawProfile.socials) ? rawProfile.socials : [],
+      }
+    : null;
+
+  var allLinks = readLinksSheet_(ss);
+  var publicLinks = [];
+  for (var i = 0; i < allLinks.length; i++) {
+    var l = allLinks[i];
+    if (!l.visible) continue;
+    publicLinks.push({
+      id: l.id,
+      title: l.title,
+      subtitle: l.subtitle,
+      url: l.url,
+      category: l.category,
+      theme: l.theme,
+      iconName: l.iconName,
+      thumbnailUrl: l.thumbnailUrl,
+      linkType: l.linkType,
+      customBadge: l.customBadge,
+      visible: true,
+      pinned: Boolean(l.pinned),
+      clicks: 0,
+      tags: Array.isArray(l.tags) ? l.tags : [],
+      createdAt: l.createdAt,
+      ownerName: l.ownerName || '',
+    });
+  }
+
+  var rawAppearance = cfg.appearance || {};
+  return {
+    version: '3.0.0',
+    hasRegisteredAdmin: countUsers_(ss) > 0,
+    profile: safeProfile,
+    categories: readCategoriesSheet_(ss),
+    links: publicLinks,
+    analytics: {
+      baseTotalClicks: 0,
+      visitors: 0,
+      uniqueClicks: 0,
+      trends: { clicks: 0, visitors: 0, unique: 0 },
+      weeklySeries: [],
+      recentLogs: [],
+    },
+    appearance: {
+      darkMode: Boolean(rawAppearance.darkMode),
+      cardDensity: rawAppearance.cardDensity || 'comfortable',
+      glassIntensity: rawAppearance.glassIntensity || 'high',
+      showClickCounts: false,
+      highlightLinkId: rawAppearance.highlightLinkId || '',
+    },
+    notifications: [],
   };
 }
 
@@ -746,7 +852,7 @@ function registerUser_(ss, payload) {
   var cfg = readConfigMap_(ss);
   var currentProfile = cfg.profile || {};
   var shouldSetProfile =
-    !currentProfile.registeredEmail || payload.updateProfile !== false;
+    !currentProfile.registeredEmail || payload.updateProfile === true;
 
   if (shouldSetProfile) {
     var slug = institution

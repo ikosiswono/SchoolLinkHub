@@ -22,10 +22,12 @@ import CategoriesView from './components/Views/CategoriesView';
 import AnalyticsView from './components/Views/AnalyticsView';
 import AppearanceView from './components/Views/AppearanceView';
 import SettingsView from './components/Views/SettingsView';
+import PublicPortalView from './components/Views/PublicPortalView';
 
 function PortalShell() {
   const {
     appState,
+    currentUser,
     hasRegisteredAdmin,
     activeNav,
     setActiveNav,
@@ -41,6 +43,8 @@ function PortalShell() {
     clearDemoData,
     addToast,
   } = useLinksStore();
+
+  const effectivePublicMode = !currentUser || isPublicMode;
 
   const [linkModalState, setLinkModalState] = useState({
     open: false,
@@ -125,17 +129,8 @@ function PortalShell() {
   };
 
   const renderMainContent = () => {
-    if (isPublicMode) {
-      return (
-        <DashboardWorkspace
-          onOpenAddLink={openAddLink}
-          onEditLink={openEditLink}
-          onRequestDeleteLink={requestDeleteLink}
-          onOpenProfileModal={() => setProfileModalOpen(true)}
-          onOpenShareModal={() => setShareModalOpen(true)}
-          onOpenAuthModal={openAuthModal}
-        />
-      );
+    if (effectivePublicMode) {
+      return <PublicPortalView />;
     }
 
     switch (activeNav) {
@@ -183,18 +178,18 @@ function PortalShell() {
         <div className="absolute bottom-[-6rem] left-[14rem] w-96 h-96 rounded-full bg-cyan-300/20 dark:bg-indigo-600/15 blur-3xl" />
       </div>
 
-      {/* Left Sidebar (Hidden in Public View) */}
-      {!isPublicMode && <Sidebar onOpenProfileModal={() => setProfileModalOpen(true)} />}
+      {/* Left Sidebar (Admin Only - Blocked in Public View) */}
+      {!effectivePublicMode && <Sidebar onOpenProfileModal={() => setProfileModalOpen(true)} />}
 
       {/* Main Content Wrapper */}
       <div
         className={`relative z-10 min-h-screen flex flex-col transition-all duration-300 ${
-          isPublicMode ? '' : 'lg:pl-[260px]'
+          effectivePublicMode ? '' : 'lg:pl-[260px]'
         }`}
       >
         <div
           className={`flex-1 w-full max-w-[1380px] mx-auto px-4 sm:px-6 lg:px-8 ${
-            isPublicMode ? 'pb-6' : 'pb-24 lg:pb-6'
+            effectivePublicMode ? 'pb-6' : 'pb-24 lg:pb-6'
           }`}
         >
           <Topbar
@@ -209,7 +204,7 @@ function PortalShell() {
       </div>
 
       {/* Mobile Bottom Nav (Admin Mode on < lg screens) */}
-      {!isPublicMode && (
+      {!effectivePublicMode && (
         <nav
           className="fixed bottom-3 inset-x-3 z-40 lg:hidden rounded-2xl glass-card px-2 py-1.5 flex items-center justify-around shadow-2xl border border-white/90 dark:border-white/15"
           aria-label="Navigasi Cepat Mobile"
@@ -273,38 +268,43 @@ function PortalShell() {
         </nav>
       )}
 
-      {/* Modals & Notifications */}
-      <LinkModal
-        isOpen={linkModalState.open}
-        editingLink={linkModalState.editingLink}
-        categories={appState.categories}
-        onClose={() => setLinkModalState({ open: false, editingLink: null })}
-        onSave={upsertLink}
-      />
+      {/* Admin Modals (Never rendered for unauthenticated/public visitors) */}
+      {!effectivePublicMode && (
+        <>
+          <LinkModal
+            isOpen={linkModalState.open}
+            editingLink={linkModalState.editingLink}
+            categories={appState.categories}
+            onClose={() => setLinkModalState({ open: false, editingLink: null })}
+            onSave={upsertLink}
+          />
 
-      <ProfileModal
-        isOpen={profileModalOpen}
-        profile={appState.profile}
-        onClose={() => setProfileModalOpen(false)}
-        onSave={updateProfile}
-      />
+          <ProfileModal
+            isOpen={profileModalOpen}
+            profile={appState.profile}
+            onClose={() => setProfileModalOpen(false)}
+            onSave={updateProfile}
+          />
+
+          <ConfirmModal
+            isOpen={confirmState.open}
+            title={confirmState.title}
+            message={confirmState.message}
+            confirmLabel={confirmState.confirmLabel}
+            danger={confirmState.danger}
+            onCancel={() => setConfirmState((prev) => ({ ...prev, open: false }))}
+            onConfirm={confirmState.onConfirm}
+          />
+        </>
+      )}
 
       <ShareModal
         isOpen={shareModalOpen}
         profile={appState.profile}
+        canSwitchPublic={!effectivePublicMode}
         onClose={() => setShareModalOpen(false)}
         onCopyUrl={(msg, type = 'success') => addToast(msg, type)}
         onSwitchPublic={() => togglePublicMode(true)}
-      />
-
-      <ConfirmModal
-        isOpen={confirmState.open}
-        title={confirmState.title}
-        message={confirmState.message}
-        confirmLabel={confirmState.confirmLabel}
-        danger={confirmState.danger}
-        onCancel={() => setConfirmState((prev) => ({ ...prev, open: false }))}
-        onConfirm={confirmState.onConfirm}
       />
 
       <AuthModal

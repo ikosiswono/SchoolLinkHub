@@ -56,6 +56,7 @@ function buildQrMatrix(text) {
 export default function ShareModal({
   isOpen,
   profile,
+  canSwitchPublic = false,
   onClose,
   onCopyUrl,
   onSwitchPublic,
@@ -217,12 +218,20 @@ export default function ShareModal({
             type="button"
             onClick={() => {
               onClose();
-              onSwitchPublic();
+              if (canSwitchPublic && onSwitchPublic) {
+                onSwitchPublic();
+              }
             }}
             className="flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl btn-3d-primary text-xs font-bold cursor-pointer"
           >
-            <Eye className="w-4 h-4" />
-            <span>Lihat Mode Publik</span>
+            {canSwitchPublic ? (
+              <>
+                <Eye className="w-4 h-4" />
+                <span>Lihat Mode Publik</span>
+              </>
+            ) : (
+              <span>Tutup</span>
+            )}
           </button>
         </div>
       </div>

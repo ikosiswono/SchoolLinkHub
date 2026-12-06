@@ -151,7 +151,7 @@ export default function LinkCard({
           {!isPublicMode && !link.visible && (
             <span className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-slate-200 text-slate-700 dark:bg-slate-700 dark:text-slate-300">
               <EyeOff className="w-2.5 h-2.5" />
-              Arsip
+              Privat
             </span>
           )}
         </div>
@@ -162,14 +162,28 @@ export default function LinkCard({
           </p>
         )}
 
-        {!isPublicMode && showClickCounts && (
-          <div className="flex items-center gap-2 mt-1 text-[11px] text-slate-400 dark:text-slate-400">
+        {isPublicMode ? (
+          <div className="flex items-center gap-2 mt-1 text-[11px] text-slate-500 dark:text-slate-400">
             <span>{link.category}</span>
-            <span>•</span>
-            <span className="font-semibold text-slate-500 dark:text-slate-300">
-              {formatCompactNumber(link.clicks)} klik
-            </span>
+            {link.ownerName && (
+              <>
+                <span>•</span>
+                <span className="font-medium text-emerald-700 dark:text-emerald-300">
+                  Dibagikan oleh {link.ownerName}
+                </span>
+              </>
+            )}
           </div>
+        ) : (
+          showClickCounts && (
+            <div className="flex items-center gap-2 mt-1 text-[11px] text-slate-400 dark:text-slate-400">
+              <span>{link.category}</span>
+              <span>•</span>
+              <span className="font-semibold text-slate-500 dark:text-slate-300">
+                {formatCompactNumber(link.clicks)} klik
+              </span>
+            </div>
+          )
         )}
       </a>
 

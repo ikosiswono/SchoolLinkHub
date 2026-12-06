@@ -1,4 +1,4 @@
-import { DEFAULT_APP_STATE } from '../data/defaultData';
+import { createZeroAnalytics, DEFAULT_APP_STATE } from '../data/defaultData.js';
 
 const STORAGE_KEY = 'school_linkhub_portal_state_v3';
 const API_CONFIG_KEY = 'school_linkhub_api_config_v1';
@@ -10,7 +10,11 @@ const LOCAL_USERS_KEY = 'school_linkhub_local_users_v3';
 export function loadAuthSession() {
   try {
     const raw = localStorage.getItem(AUTH_SESSION_KEY);
-    return raw ? JSON.parse(raw) : null;
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' && parsed.googleEmail && parsed.id
+      ? parsed
+      : null;
   } catch {
     return null;
   }
@@ -250,7 +254,7 @@ async function remoteRequest(action, payload = {}, overrideConfig = null) {
   }
 
   const isAppsScript = cfg.provider === 'apps_script';
-  const isGet = action === 'fetch' || action === 'ping';
+  const isGet = action === 'fetch' || action === 'fetchPublic' || action === 'ping';
 
   let targetUrl = cfg.endpointUrl;
   const fetchOptions = {
@@ -294,10 +298,76 @@ async function remoteRequest(action, payload = {}, overrideConfig = null) {
   return data;
 }
 
+export function sanitizePublicState(rawState) {
+  const merged = mergeWithDefaults(rawState, { preserveEmptyLinks: true });
+  const rawProfile = merged.profile || DEFAULT_APP_STATE.profile;
+  const publicLinks = (merged.links || [])
+    .filter((l) => Boolean(l && l.visible))
+    .map(({ ownerEmail, ...rest }) => ({
+      ...rest,
+      visible: true,
+      clicks: 0,
+    }));
+
+  return {
+    ...merged,
+    profile: {
+      name: rawProfile.name || DEFAULT_APP_STATE.profile.name,
+      verified: Boolean(rawProfile.verified),
+      role: rawProfile.role || DEFAULT_APP_STATE.profile.role,
+      institution: rawProfile.institution || DEFAULT_APP_STATE.profile.institution,
+      location: rawProfile.location || '',
+      tagline: rawProfile.tagline || '',
+      avatarUrl: rawProfile.avatarUrl || DEFAULT_APP_STATE.profile.avatarUrl,
+      bannerUrl: rawProfile.bannerUrl || DEFAULT_APP_STATE.profile.bannerUrl,
+      publicSlug: rawProfile.publicSlug || 'portal-sekolah',
+      socials: Array.isArray(rawProfile.socials) ? rawProfile.socials : [],
+    },
+    links: publicLinks,
+    analytics: createZeroAnalytics(),
+    appearance: {
+      ...merged.appearance,
+      showClickCounts: false,
+    },
+    notifications: [],
+  };
+}
+
 export const apiService = {
   isRemoteActive() {
     const cfg = getApiConfig();
     return Boolean(cfg.autoSync && cfg.endpointUrl && cfg.provider !== 'local');
+  },
+
+  async fetchPublicState() {
+    const cfg = getApiConfig();
+    if (!cfg.endpointUrl || cfg.provider === 'local') {
+      return { skipped: true, state: sanitizePublicState(loadLocalState()) };
+    }
+
+    const res = await remoteRequest('fetchPublic');
+    const remoteState = res?.data && typeof res.data === 'object' ? res.data : res;
+    if (res?.spreadsheetUrl) {
+      saveApiConfig({
+        ...cfg,
+        spreadsheetUrl: res.spreadsheetUrl,
+        lastSyncedAt: new Date().toISOString(),
+      });
+    }
+    const sanitized = sanitizePublicState(remoteState);
+    return {
+      ok: true,
+      publicOnly: true,
+      hasData: Boolean(
+        res?.hasData ||
+          remoteState?.hasRegisteredAdmin ||
+          remoteState?.profile?.name ||
+          sanitized.links.length > 0
+      ),
+      hasRegisteredAdmin: Boolean(remoteState?.hasRegisteredAdmin),
+      spreadsheetUrl: res?.spreadsheetUrl || cfg.spreadsheetUrl || '',
+      state: sanitized,
+    };
   },
 
   async fetchFullState() {
